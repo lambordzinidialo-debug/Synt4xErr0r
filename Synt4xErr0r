@@ -1,10 +1,11 @@
 -- Synt4xErr0r | Murder Mystery 2 | Arceus Executor
--- Фиолетовая тема, ESP ролей, Shoot Murder, Touch Fling, Auto Grab Gun
+-- Полностью исправленная версия
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
@@ -14,77 +15,99 @@ local Config = {
     ShootMurder = false,
     TouchFling = false,
     AutoGrabGun = false,
-    ESPFolder = Instance.new("Folder"),
+    SitEmote = false,
+    MenuExpanded = true,
 }
-Config.ESPFolder.Name = "Synt4xESP"
-Config.ESPFolder.Parent = Workspace
+
+local ESPFolder = Instance.new("Folder")
+ESPFolder.Name = "Synt4xErr0r_ESP"
+ESPFolder.Parent = Workspace
 
 -- ==================== ЦВЕТА ====================
-local Purple = Color3.fromRGB(138, 43, 226)
-local DarkPurple = Color3.fromRGB(75, 0, 130)
-local LightPurple = Color3.fromRGB(186, 85, 211)
+local Purple = Color3.fromRGB(150, 60, 255)
+local DarkPurple = Color3.fromRGB(28, 8, 50)
+local LightPurple = Color3.fromRGB(200, 140, 255)
 local White = Color3.fromRGB(255, 255, 255)
-local Red = Color3.fromRGB(255, 50, 50)
-local Blue = Color3.fromRGB(50, 150, 255)
-local Green = Color3.fromRGB(50, 255, 100)
+local Red = Color3.fromRGB(255, 55, 55)
+local Blue = Color3.fromRGB(55, 160, 255)
+local Green = Color3.fromRGB(55, 255, 110)
 
--- ==================== ОПРЕДЕЛЕНИЕ РОЛИ ====================
-local function getRole(player)
-    if player == LP then return "Innocent" end
+-- ==================== АНАЛИЗ РОЛЕЙ И КАТКИ ====================
+local function getPlayerRole(player)
+    if not player or player == LP then return "Innocent" end
     local char = player.Character
     if not char then return "Innocent" end
-    local backpack = player:FindFirstChildOfClass("Backpack")
 
-    local function hasTool(container, keyword)
+    local function hasTool(container, keywords)
         if not container then return false end
         for _, v in ipairs(container:GetChildren()) do
-            if v:IsA("Tool") and v.Name:lower():find(keyword) then
-                return true
+            if v:IsA("Tool") then
+                local n = v.Name:lower()
+                for _, kw in ipairs(keywords) do
+                    if n:find(kw) then return true end
+                end
             end
         end
         return false
     end
 
-    if hasTool(char, "knife") or hasTool(backpack, "knife") then
+    local backpack = player:FindFirstChildOfClass("Backpack")
+
+    if hasTool(char, {"knife"}) or hasTool(backpack, {"knife"}) then
         return "Murderer"
     end
-    if hasTool(char, "gun") or hasTool(backpack, "gun") or hasTool(char, "sheriff") or hasTool(backpack, "sheriff") then
+    if hasTool(char, {"gun", "sheriff", "revolver"}) or hasTool(backpack, {"gun", "sheriff", "revolver"}) then
         return "Sheriff"
     end
     return "Innocent"
 end
 
--- ==================== ESP ====================
-local espHighlights = {}
-
-local function applyESP(player)
-    if player == LP then return end
-    local char = player.Character
-    if not char then return end
-
-    -- Удаляем старый
-    if espHighlights[player] then
-        espHighlights[player]:Destroy()
+local function isRoundActive()
+    if not LP.Character or not LP.Character:FindFirstChild("Humanoid") then
+        return false
+    end
+    if LP.Character.Humanoid.Health <= 0 then
+        return false
     end
 
-    local role = getRole(player)
-    local color
-    if role == "Murderer" then color = Red
-    elseif role == "Sheriff" then color = Blue
-    else color = Green end
+    -- 1. Проверка атрибутов роли (в некоторых версиях MM2)
+    local attrRole = LP:GetAttribute("Role") or LP.Character:GetAttribute("Role")
+    if attrRole and attrRole ~= "" and attrRole ~= "Lobby" and attrRole ~= "Spectator" and attrRole ~= "None" then
+        return true
+    end
 
-    local highlight = Instance.new("Highlight")
-    highlight.Name = "Synt4xESP_" .. player.Name
-    highlight.Adornee = char
-    highlight.FillColor = color
-    highlight.OutlineColor = White
-    highlight.FillTransparency = 0.5
-    highlight.OutlineTransparency = 0
-    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-    highlight.Parent = Config.ESPFolder
+    -- 2. Проверка наличия ножа/пистолета у кого-либо
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and p.Character then
+            local role = getPlayerRole(p)
+            if role == "Murderer" or role == "Sheriff" then
+                return true
+            end
+        end
+    end
 
-    espHighlights[player] = highlight
+    -- 3. Проверка таймера раунда в PlayerGui
+    local pg = LP:FindFirstChild("PlayerGui")
+    if pg then
+        for _, desc in ipairs(pg:GetDescendants()) do
+            if desc:IsA("TextLabel") and desc.Visible then
+                local txt = desc.Text
+                local m, s = txt:match("^(%d+):(%d%d)$")
+                if m and s then
+                    local total = tonumber(m) * 60 + tonumber(s)
+                    if total > 0 and total <= 205 then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+
+    return false
 end
+
+-- ==================== ESP ====================
+local espHighlights = {}
 
 local function removeESP(player)
     if espHighlights[player] then
@@ -93,7 +116,56 @@ local function removeESP(player)
     end
 end
 
+local function clearAllESP()
+    for p, hl in pairs(espHighlights) do
+        hl:Destroy()
+        espHighlights[p] = nil
+    end
+    if ESPFolder then
+        for _, c in ipairs(ESPFolder:GetChildren()) do
+            c:Destroy()
+        end
+    end
+end
+
+local function applyESP(player)
+    if player == LP then return end
+    local char = player.Character
+    if not char or not char:FindFirstChild("Humanoid") then return end
+
+    local role = getPlayerRole(player)
+    local color
+    if role == "Murderer" then
+        color = Red
+    elseif role == "Sheriff" then
+        color = Blue
+    else
+        color = Green
+    end
+
+    local hl = espHighlights[player]
+    if not hl or hl.Parent ~= ESPFolder then
+        if hl then hl:Destroy() end
+        hl = Instance.new("Highlight")
+        hl.Name = "ESP_" .. player.Name
+        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        hl.FillTransparency = 0.55
+        hl.OutlineTransparency = 0
+        hl.Parent = ESPFolder
+        espHighlights[player] = hl
+    end
+
+    hl.Adornee = char
+    hl.FillColor = color
+    hl.OutlineColor = color -- Цветная обводка скина (не белая)
+end
+
 local function updateAllESP()
+    if not Config.ESP or not isRoundActive() then
+        clearAllESP()
+        return
+    end
+
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LP then
             applyESP(p)
@@ -101,171 +173,459 @@ local function updateAllESP()
     end
 end
 
--- Обновление ESP при смене персонажа
-local function onCharacterAdded(player)
-    task.wait(0.5)
-    if Config.ESP then
-        applyESP(player)
-    end
-end
-
--- ==================== AUTO GRAB GUN ====================
-local grabGunActive = false
-local grabGunThread = nil
-
-local function findDroppedGun()
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("Tool") and (obj.Name:lower():find("gun") or obj.Name:lower():find("sheriff")) then
-            local handle = obj:FindFirstChild("Handle")
-            if handle then
-                return obj, handle.Position
-            end
-        end
-    end
-    return nil
-end
-
-local function autoGrabGunLoop()
-    while grabGunActive do
-        local gun, gunPos = findDroppedGun()
-        if gun and gunPos then
-            local char = LP.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                local originalPos = hrp.CFrame
-                -- Телепорт к пистолету
-                hrp.CFrame = CFrame.new(gunPos + Vector3.new(0, 2, 0))
-                task.wait(0.05)
-                -- Подбор (активация инструмента)
-                local backpack = LP:FindFirstChildOfClass("Backpack")
-                if backpack then
-                    local newGun = backpack:FindFirstChild(gun.Name)
-                    if newGun then
-                        char.Humanoid:EquipTool(newGun)
-                    end
-                end
-                task.wait(0.05)
-                -- Возврат обратно
-                hrp.CFrame = originalPos
-            end
-        end
-        task.wait(0.1)
-    end
-end
-
--- ==================== TOUCH FLING ====================
-local flingActive = false
-local flingConnection = nil
-
-local function flingPlayer(targetPlayer)
-    if targetPlayer == LP then return end
-    local char = targetPlayer.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    -- Безопасный флинг: применяем скорость, но не ломаем физику себе
-    local direction = (hrp.Position - LP.Character.HumanoidRootPart.Position).Unit
-    hrp.Velocity = direction * 200 + Vector3.new(0, 50, 0)
-end
-
-local function setupTouchFling()
-    if flingConnection then
-        flingConnection:Disconnect()
-        flingConnection = nil
-    end
-    if not flingActive then return end
-
-    local char = LP.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-
-    flingConnection = hrp.Touched:Connect(function(hit)
-        if not flingActive then return end
-        local hitChar = hit.Parent
-        if not hitChar then return end
-        local hitPlayer = Players:GetPlayerFromCharacter(hitChar)
-        if hitPlayer and hitPlayer ~= LP then
-            flingPlayer(hitPlayer)
-        end
-    end)
-end
-
--- ==================== SHOOT MURDER ====================
-local shootMurderBtn = nil
-
-local function getMurderer()
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP and getRole(p) == "Murderer" then
-            return p
-        end
-    end
-    return nil
-end
-
-local function shootAtMurderer()
-    local murderer = getMurderer()
-    if not murderer then return end
-    local myChar = LP.Character
-    local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
-    if not myHRP then return end
-
-    -- Проверяем наличие пистолета
-    local hasGun = false
-    local gunTool = nil
-    local backpack = LP:FindFirstChildOfClass("Backpack")
-    for _, container in ipairs({myChar, backpack}) do
-        if container then
-            for _, tool in ipairs(container:GetChildren()) do
-                if tool:IsA("Tool") and (tool.Name:lower():find("gun") or tool.Name:lower():find("sheriff")) then
-                    hasGun = true
-                    gunTool = tool
-                    break
-                end
-            end
-        end
-        if hasGun then break end
-    end
-
-    if not hasGun then return end
-
-    -- Наводимся на голову мардера
-    local targetChar = murderer.Character
-    local targetHead = targetChar and targetChar:FindFirstChild("Head")
-    if not targetHead then return end
-
-    -- Телепортируем камеру/прицел (для хитскана)
-    local aimPos = targetHead.Position
-    -- Используем активацию инструмента (выстрел)
-    if gunTool then
-        if gunTool.Parent ~= myChar then
-            myChar.Humanoid:EquipTool(gunTool)
-            task.wait(0.05)
-        end
-        -- Наводим камеру на цель
-        Camera.CFrame = CFrame.new(myHRP.Position, aimPos)
-        -- Активируем инструмент (выстрел)
-        gunTool:Activate()
-    end
-end
-
--- ==================== GUI ====================
+-- ==================== НИЖНЯЯ ПЛАШКА РОЛЕЙ ====================
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "Synt4xErr0r"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = LP:WaitForChild("PlayerGui")
 
--- Основная панель (слева)
+local RoleBanner = Instance.new("Frame")
+RoleBanner.Name = "RoleBanner"
+RoleBanner.BackgroundTransparency = 1
+RoleBanner.AnchorPoint = Vector2.new(1, 1)
+RoleBanner.Position = UDim2.new(1, -15, 1, 170) -- Спрятан снизу
+RoleBanner.Size = UDim2.new(0, 270, 0, 90)
+RoleBanner.Parent = ScreenGui
+
+local BannerLayout = Instance.new("UIListLayout")
+BannerLayout.Padding = UDim.new(0, 8)
+BannerLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+BannerLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+BannerLayout.SortOrder = Enum.SortOrder.LayoutOrder
+BannerLayout.Parent = RoleBanner
+
+local function createRoleCell(order, color)
+    local cell = Instance.new("Frame")
+    cell.Name = "RoleCell_" .. order
+    cell.BackgroundColor3 = Color3.fromRGB(18, 8, 30)
+    cell.BackgroundTransparency = 0.25
+    cell.BorderSizePixel = 0
+    cell.Size = UDim2.new(0, 250, 0, 38)
+    cell.LayoutOrder = order
+    cell.Parent = RoleBanner
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1, 0) -- Овальная ячейка
+    corner.Parent = cell
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = color
+    stroke.Thickness = 2
+    stroke.Transparency = 0.1
+    stroke.Parent = cell
+
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Name = "Nick"
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Position = UDim2.new(0, 14, 0, 0)
+    nameLabel.Size = UDim2.new(0.62, 0, 1, 0)
+    nameLabel.Font = Enum.Font.GothamBold
+    nameLabel.Text = "unknown"
+    nameLabel.TextColor3 = White
+    nameLabel.TextSize = 15
+    nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+    nameLabel.Parent = cell
+
+    local roleLabel = Instance.new("TextLabel")
+    roleLabel.Name = "Role"
+    roleLabel.BackgroundTransparency = 1
+    roleLabel.Position = UDim2.new(0.6, 0, 0, 0)
+    roleLabel.Size = UDim2.new(0.4, -14, 1, 0)
+    roleLabel.Font = Enum.Font.GothamBlack
+    roleLabel.Text = (order == 1 and "murder" or "sheriff")
+    roleLabel.TextColor3 = color
+    roleLabel.TextSize = 15
+    roleLabel.TextXAlignment = Enum.TextXAlignment.Right
+    roleLabel.Parent = cell
+
+    return cell
+end
+
+local CellMurder = createRoleCell(1, Red)
+local CellSheriff = createRoleCell(2, Blue)
+
+local bannerTween = nil
+local bannerHideTask = nil
+
+local function showRoleBanner(murdererName, sheriffName)
+    if not murdererName and not sheriffName then return end
+
+    CellMurder.Nick.Text = murdererName or "none"
+    CellSheriff.Nick.Text = sheriffName or "none"
+
+    if bannerHideTask then task.cancel(bannerHideTask) end
+    if bannerTween then bannerTween:Cancel() end
+
+    -- Выезд снизу вверх
+    local showTween = TweenService:Create(
+        RoleBanner,
+        TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+        {Position = UDim2.new(1, -15, 1, -15)}
+    )
+    showTween:Play()
+    bannerTween = showTween
+
+    -- Держим 8 секунд и уезжаем обратно
+    bannerHideTask = task.delay(8, function()
+        local hideTween = TweenService:Create(
+            RoleBanner,
+            TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+            {Position = UDim2.new(1, -15, 1, 170)}
+        )
+        hideTween:Play()
+        bannerTween = hideTween
+    end)
+end
+
+-- ==================== AUTO GRAB GUN ====================
+local function findDroppedGun()
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("Tool") then
+            local n = obj.Name:lower()
+            if n:find("gun") or n:find("sheriff") or n:find("revolver") then
+                if not Players:GetPlayerFromCharacter(obj.Parent) then
+                    local handle = obj:FindFirstChild("Handle")
+                    if handle then
+                        return obj, handle.Position
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function hasGunEquippedOrBackpack()
+    local char = LP.Character
+    local bp = LP:FindFirstChildOfClass("Backpack")
+    for _, container in ipairs({char, bp}) do
+        if container then
+            for _, tool in ipairs(container:GetChildren()) do
+                if tool:IsA("Tool") then
+                    local n = tool.Name:lower()
+                    if n:find("gun") or n:find("sheriff") or n:find("revolver") then
+                        return tool
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+task.spawn(function()
+    while true do
+        task.wait(0.08)
+        if Config.AutoGrabGun and isRoundActive() then
+            if not hasGunEquippedOrBackpack() then
+                local gun, gunPos = findDroppedGun()
+                if gun and gunPos then
+                    local char = LP.Character
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                    if hrp then
+                        local savedCFrame = hrp.CFrame
+                        hrp.CFrame = CFrame.new(gunPos + Vector3.new(0, 1.5, 0))
+                        task.wait(0.04)
+                        pcall(function()
+                            local bp = LP:FindFirstChildOfClass("Backpack")
+                            local picked = bp and bp:FindFirstChild(gun.Name)
+                            if picked then
+                                char.Humanoid:EquipTool(picked)
+                            end
+                        end)
+                        task.wait(0.04)
+                        if hrp and hrp.Parent then
+                            hrp.CFrame = savedCFrame
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- ==================== TOUCH FLING (ИСПРАВЛЕНО) ====================
+local flingDebounce = {}
+local flingConnections = {}
+
+local function clearFlingConnections()
+    for _, c in ipairs(flingConnections) do
+        if c then c:Disconnect() end
+    end
+    table.clear(flingConnections)
+end
+
+local function flingVictim(victim)
+    if victim == LP then return end
+    local now = tick()
+    if flingDebounce[victim] and now - flingDebounce[victim] < 0.45 then return end
+    flingDebounce[victim] = now
+
+    local vChar = victim.Character
+    local vHRP = vChar and vChar:FindFirstChild("HumanoidRootPart")
+    local myChar = LP.Character
+    local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if not vHRP or not myHRP then return end
+
+    local dir = vHRP.Position - myHRP.Position
+    if dir.Magnitude < 0.1 then
+        dir = myHRP.CFrame.LookVector
+    else
+        dir = dir.Unit
+    end
+
+    -- Забираем сетевой контроль у жертвы, чтобы откинуть её, а не себя
+    pcall(function()
+        vHRP:SetNetworkOwner(nil)
+    end)
+
+    local push = dir * 185 + Vector3.new(0, 90, 0)
+    pcall(function()
+        vHRP.AssemblyLinearVelocity = push
+        vHRP.AssemblyAngularVelocity = Vector3.new(math.random(-45, 45), math.random(-45, 45), math.random(-45, 45))
+    end)
+    pcall(function()
+        vHRP:ApplyImpulse(push * 0.6)
+    end)
+end
+
+local function setupTouchFling()
+    clearFlingConnections()
+    if not Config.TouchFling then return end
+
+    local char = LP.Character
+    if not char then return end
+
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            local conn = part.Touched:Connect(function(hit)
+                if not Config.TouchFling then return end
+                if hit:IsDescendantOf(char) then return end
+                local hitPlayer = Players:GetPlayerFromCharacter(hit.Parent)
+                if hitPlayer and hitPlayer ~= LP then
+                    flingVictim(hitPlayer)
+                end
+            end)
+            table.insert(flingConnections, conn)
+        end
+    end
+end
+
+-- ==================== SHOOT MURDER (ИСПРАВЛЕНО) ====================
+local function findMurderer()
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and p.Character and getPlayerRole(p) == "Murderer" then
+            return p
+        end
+    end
+    return nil
+end
+
+local shooting = false
+local function shootAtMurderer()
+    if shooting then return end
+    shooting = true
+
+    local murderer = findMurderer()
+    if not murderer then
+        shooting = false
+        return
+    end
+
+    local myChar = LP.Character
+    local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    local targetChar = murderer.Character
+    local targetHead = targetChar and (targetChar:FindFirstChild("Head") or targetChar:FindFirstChild("HumanoidRootPart"))
+    if not myHRP or not targetHead then
+        shooting = false
+        return
+    end
+
+    local gun = hasGunEquippedOrBackpack()
+    if not gun then
+        shooting = false
+        return
+    end
+
+    -- Если оружие в рюкзаке — берём в руки
+    if gun.Parent ~= myChar then
+        pcall(function()
+            myChar.Humanoid:EquipTool(gun)
+        end)
+        task.wait(0.06)
+    end
+
+    local savedCamCFrame = Camera.CFrame
+    local savedHRPCFrame = myHRP.CFrame
+
+    -- Поворачиваем персонажа и камеру ровно в голову мардера (без телепорта и без скорости)
+    local flatLook = CFrame.lookAt(myHRP.Position, Vector3.new(targetHead.Position.X, myHRP.Position.Y, targetHead.Position.Z))
+    myHRP.CFrame = flatLook
+    Camera.CFrame = CFrame.new(myHRP.Position + Vector3.new(0, 1.5, 0), targetHead.Position)
+
+    task.wait(0.04)
+
+    -- Производим выстрел
+    pcall(function()
+        if gun and gun.Parent then
+            gun:Activate()
+        end
+    end)
+
+    task.wait(0.05)
+
+    -- Возвращаем камеру и направление
+    if myHRP and myHRP.Parent then
+        myHRP.CFrame = savedHRPCFrame
+    end
+    if Camera then
+        Camera.CFrame = savedCamCFrame
+    end
+
+    shooting = false
+end
+
+-- ==================== SIT EMOTE ====================
+local sitAnimTrack = nil
+local savedWalkSpeed = 16
+local savedJumpPower = 50
+local savedAnchored = false
+
+local function stopSitEmote()
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+    if sitAnimTrack then
+        pcall(function() sitAnimTrack:Stop() end)
+        sitAnimTrack = nil
+    end
+    if hum then
+        pcall(function()
+            hum.Sit = false
+            hum.WalkSpeed = savedWalkSpeed
+            hum.JumpPower = savedJumpPower
+            hum.JumpHeight = savedJumpPower
+        end)
+    end
+    if hrp then
+        pcall(function()
+            hrp.Anchored = savedAnchored
+        end)
+    end
+    Config.SitEmote = false
+    if SitBtn then
+        SitBtn.Text = "  Sit Emote  [OFF]"
+        SitBtn.TextColor3 = White
+    end
+end
+
+local function startSitEmote()
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hum or not hrp then return end
+
+    savedWalkSpeed = hum.WalkSpeed > 0 and hum.WalkSpeed or 16
+    savedJumpPower = hum.JumpPower > 0 and hum.JumpPower or 50
+    savedAnchored = hrp.Anchored
+
+    hum.WalkSpeed = 0
+    hum.JumpPower = 0
+    hum.JumpHeight = 0
+    hum.Sit = true
+    hrp.Anchored = true
+
+    -- Загружаем и запускаем анимацию сидения (как платная эмоция в MM2)
+    local animId = (hum.RigType == Enum.HumanoidRigType.R15)
+        and "rbxassetid://2506281703"
+        or "rbxassetid://178130996"
+
+    local anim = Instance.new("Animation")
+    anim.AnimationId = animId
+    local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+    pcall(function()
+        sitAnimTrack = animator:LoadAnimation(anim)
+        sitAnimTrack.Priority = Enum.AnimationPriority.Action
+        sitAnimTrack.Looped = true
+        sitAnimTrack:Play()
+    end)
+
+    Config.SitEmote = true
+    if SitBtn then
+        SitBtn.Text = "  Sit Emote  [ON]"
+        SitBtn.TextColor3 = Green
+    end
+end
+
+local function toggleSitEmote(forceState)
+    local want = forceState
+    if want == nil then want = not Config.SitEmote end
+    if want then
+        startSitEmote()
+    else
+        stopSitEmote()
+    end
+end
+
+-- Команда в чате: emotes: sit on/off (и поддержка опечатки sir)
+LP.Chatted:Connect(function(msg)
+    local lower = msg:lower():match("^%s*(.-)%s*$")
+    local state = lower:match("^emotes:%s*sir?t?%s*(on|off)$")
+    if state then
+        if state == "on" then
+            toggleSitEmote(true)
+        else
+            toggleSitEmote(false)
+        end
+    end
+end)
+
+-- ==================== DRAG HELPER ====================
+local function makeDraggable(frame, dragArea)
+    local dragging = false
+    local dragStart = nil
+    local startPos = nil
+    local area = dragArea or frame
+
+    area.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = frame.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(
+                startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+end
+
+-- ==================== GUI: МЕНЮ ====================
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
 MainFrame.BackgroundColor3 = DarkPurple
-MainFrame.BackgroundTransparency = 0.1
+MainFrame.BackgroundTransparency = 0.08
 MainFrame.BorderSizePixel = 0
-MainFrame.Position = UDim2.new(0, 10, 0, 10)
-MainFrame.Size = UDim2.new(0, 220, 0, 420)
+MainFrame.ClipsDescendants = true
+MainFrame.Position = UDim2.new(0, 15, 0, 15)
+MainFrame.Size = UDim2.new(0, 230, 0, 370)
 MainFrame.Parent = ScreenGui
 
 local MainCorner = Instance.new("UICorner")
-MainCorner.CornerRadius = UDim.new(0, 12)
+MainCorner.CornerRadius = UDim.new(0, 14)
 MainCorner.Parent = MainFrame
 
 local MainStroke = Instance.new("UIStroke")
@@ -273,210 +633,16 @@ MainStroke.Color = Purple
 MainStroke.Thickness = 2
 MainStroke.Parent = MainFrame
 
--- Заголовок (левый верхний угол)
+-- Верхняя шапка для перетаскивания
+local Header = Instance.new("Frame")
+Header.Name = "Header"
+Header.BackgroundTransparency = 1
+Header.Size = UDim2.new(1, 0, 0, 42)
+Header.Parent = MainFrame
+
 local TitleLabel = Instance.new("TextLabel")
 TitleLabel.Name = "Title"
 TitleLabel.BackgroundTransparency = 1
-TitleLabel.Position = UDim2.new(0, 10, 0, 5)
-TitleLabel.Size = UDim2.new(0, 200, 0, 30)
-TitleLabel.Font = Enum.Font.GothamBold
-TitleLabel.Text = "Synt4xErr0r"
-TitleLabel.TextColor3 = LightPurple
-TitleLabel.TextSize = 20
-TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-TitleLabel.Parent = MainFrame
-
--- Новогодние украшения (снежинки)
-for i = 1, 3 do
-    local snow = Instance.new("TextLabel")
-    snow.BackgroundTransparency = 1
-    snow.Position = UDim2.new(0, 180 - i * 15, 0, 2 + i * 3)
-    snow.Size = UDim2.new(0, 20, 0, 20)
-    snow.Font = Enum.Font.GothamBold
-    snow.Text = "❄"
-    snow.TextColor3 = White
-    snow.TextSize = 14
-    snow.Parent = MainFrame
-end
-
--- Разделитель
-local Separator = Instance.new("Frame")
-Separator.BackgroundColor3 = Purple
-Separator.BorderSizePixel = 0
-Separator.Position = UDim2.new(0, 10, 0, 40)
-Separator.Size = UDim2.new(0, 200, 0, 1)
-Separator.Parent = MainFrame
-
--- Функция создания кнопки-переключателя
-local function createToggle(name, yPos, callback)
-    local btn = Instance.new("TextButton")
-    btn.Name = name
-    btn.BackgroundColor3 = Color3.fromRGB(45, 0, 70)
-    btn.BorderSizePixel = 0
-    btn.Position = UDim2.new(0, 10, 0, yPos)
-    btn.Size = UDim2.new(0, 200, 0, 35)
-    btn.Font = Enum.Font.Gotham
-    btn.Text = "  " .. name .. "  [OFF]"
-    btn.TextColor3 = White
-    btn.TextSize = 14
-    btn.TextXAlignment = Enum.TextXAlignment.Left
-    btn.Parent = MainFrame
-
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 8)
-    corner.Parent = btn
-
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = Purple
-    stroke.Thickness = 1
-    stroke.Parent = btn
-
-    btn.MouseButton1Click:Connect(function()
-        callback(btn)
-    end)
-
-    return btn
-end
-
--- ESP toggle
-createToggle("ESP", 50, function(btn)
-    Config.ESP = not Config.ESP
-    btn.Text = "  ESP  [" .. (Config.ESP and "ON" or "OFF") .. "]"
-    btn.TextColor3 = Config.ESP and Green or White
-
-    if Config.ESP then
-        updateAllESP()
-        -- Подписки на новые символы
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LP then
-                p.CharacterAdded:Connect(function() onCharacterAdded(p) end)
-            end
-        end
-    else
-        for player, hl in pairs(espHighlights) do
-            hl:Destroy()
-        end
-        espHighlights = {}
-    end
-end)
-
--- Shoot Murder toggle
-createToggle("Shoot Murder", 95, function(btn)
-    Config.ShootMurder = not Config.ShootMurder
-    btn.Text = "  Shoot Murder  [" .. (Config.ShootMurder and "ON" or "OFF") .. "]"
-    btn.TextColor3 = Config.ShootMurder and Red or White
-
-    if Config.ShootMurder then
-        -- Создаём полупрозрачную кнопку на экране
-        if not shootMurderBtn then
-            shootMurderBtn = Instance.new("TextButton")
-            shootMurderBtn.Name = "ShootMurderBtn"
-            shootMurderBtn.BackgroundColor3 = Purple
-            shootMurderBtn.BackgroundTransparency = 0.5
-            shootMurderBtn.BorderSizePixel = 0
-            shootMurderBtn.Position = UDim2.new(0.5, -60, 0.8, 0)
-            shootMurderBtn.Size = UDim2.new(0, 120, 0, 40)
-            shootMurderBtn.Font = Enum.Font.GothamBold
-            shootMurderBtn.Text = "Shoot Murder"
-            shootMurderBtn.TextColor3 = White
-            shootMurderBtn.TextSize = 14
-            shootMurderBtn.Parent = ScreenGui
-
-            local corner = Instance.new("UICorner")
-            corner.CornerRadius = UDim.new(0, 20)
-            corner.Parent = shootMurderBtn
-
-            local stroke = Instance.new("UIStroke")
-            stroke.Color = White
-            stroke.Thickness = 2
-            stroke.Parent = shootMurderBtn
-
-            shootMurderBtn.MouseButton1Click:Connect(function()
-                shootAtMurderer()
-            end)
-        end
-        shootMurderBtn.Visible = true
-    else
-        if shootMurderBtn then
-            shootMurderBtn.Visible = false
-        end
-    end
-end)
-
--- Touch Fling toggle
-createToggle("Touch Fling", 140, function(btn)
-    Config.TouchFling = not Config.TouchFling
-    flingActive = Config.TouchFling
-    btn.Text = "  Touch Fling  [" .. (Config.TouchFling and "ON" or "OFF") .. "]"
-    btn.TextColor3 = Config.TouchFling and Green or White
-
-    if Config.TouchFling then
-        setupTouchFling()
-    else
-        if flingConnection then
-            flingConnection:Disconnect()
-            flingConnection = nil
-        end
-    end
-end)
-
--- Auto Grab Gun toggle
-createToggle("Auto Grab Gun", 185, function(btn)
-    Config.AutoGrabGun = not Config.AutoGrabGun
-    grabGunActive = Config.AutoGrabGun
-    btn.Text = "  Auto Grab Gun  [" .. (Config.AutoGrabGun and "ON" or "OFF") .. "]"
-    btn.TextColor3 = Config.AutoGrabGun and Green or White
-
-    if Config.AutoGrabGun then
-        if not grabGunThread then
-            grabGunThread = task.spawn(autoGrabGunLoop)
-        end
-    else
-        grabGunActive = false
-    end
-end)
-
--- ==================== ИНИЦИАЛИЗАЦИЯ ====================
--- Применяем ESP к существующим игрокам (если включено)
-if Config.ESP then
-    updateAllESP()
-end
-
--- Отслеживание новых игроков
-Players.PlayerAdded:Connect(function(player)
-    if player ~= LP then
-        player.CharacterAdded:Connect(function()
-            if Config.ESP then
-                task.wait(0.5)
-                applyESP(player)
-            end
-        end)
-    end
-end)
-
-Players.PlayerRemoving:Connect(function(player)
-    removeESP(player)
-end)
-
--- Обновление при смене персонажа локального игрока
-LP.CharacterAdded:Connect(function()
-    task.wait(1)
-    if Config.ESP then
-        updateAllESP()
-    end
-    if Config.TouchFling then
-        setupTouchFling()
-    end
-end)
-
--- Периодическое обновление ESP (роли могут меняться)
-task.spawn(function()
-    while true do
-        task.wait(2)
-        if Config.ESP then
-            updateAllESP()
-        end
-    end
-end)
-
-print("Synt4xErr0r loaded | MM2 | Arceus")
+TitleLabel.Position = UDim2.new(0, 12, 0, 6)
+TitleLabel.Size = UDim2.new(0, 180, 0, 30)
+TitleLabel.Font = En
