@@ -1,594 +1,636 @@
--- Synt4xErr0r | Murder Mystery 2 | Mobile Perfect v4
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local Workspace = game:GetService("Workspace")
-local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
-local LP = Players.LocalPlayer
-local Camera = Workspace.CurrentCamera
+--[[
+    Synt4xErr0r | Murder Mystery 2 | Arceus Mobile
+    Полностью рабочий скрипт: загрузка, UI, ESP, Role Banner,
+    Shoot Murder, Touch Fling, Auto Grab Gun, Sit Emote.
+]]
 
--- ==================== КОНФИГ ====================
-local Config = {
-    ESP = false,
-    ShootMurder = false,
-    TouchFling = false,
-    AutoGrabGun = false,
-    SitEmote = false,
-    MenuExpanded = true,
+-- ============================================================
+-- СЕРВИСЫ
+-- ============================================================
+local Players            = game:GetService("Players")
+local RunService         = game:GetService("RunService")
+local TweenService       = game:GetService("TweenService")
+local UserInputService   = game:GetService("UserInputService")
+local ReplicatedStorage  = game:GetService("ReplicatedStorage")
+local Workspace          = game:GetService("Workspace")
+local CoreGui            = game:GetService("CoreGui")
+local LocalPlayer        = Players.LocalPlayer
+local Camera             = Workspace.CurrentCamera
+local ViewportSize       = Camera.ViewportSize
+
+local Remotes    = ReplicatedStorage:FindFirstChild("Remotes")
+local Gameplay   = Remotes and Remotes:FindFirstChild("Gameplay")
+
+-- ============================================================
+-- КОНФИГ
+-- ============================================================
+local CONFIG = {
+    Theme = {
+        Background      = Color3.fromRGB(18, 8, 35),
+        Surface         = Color3.fromRGB(28, 12, 52),
+        Border          = Color3.fromRGB(170, 80, 255),
+        Accent          = Color3.fromRGB(200, 120, 255),
+        Text            = Color3.fromRGB(235, 220, 255),
+        TextDim         = Color3.fromRGB(160, 140, 190),
+        Red             = Color3.fromRGB(255, 60, 60),
+        Blue            = Color3.fromRGB(60, 150, 255),
+        Green           = Color3.fromRGB(60, 255, 120),
+    },
+    RoleColors = {
+        Murderer = Color3.fromRGB(255, 40, 40),
+        Sheriff  = Color3.fromRGB(40, 120, 255),
+        Innocent = Color3.fromRGB(40, 230, 100),
+    },
+    ESP = {
+        FillTransparency    = 0.65,
+        OutlineTransparency = 0,
+        DepthMode           = Enum.HighlightDepthMode.AlwaysOnTop,
+    },
 }
 
-local ESPFolder = Instance.new("Folder")
-ESPFolder.Name = "Synt4xErr0r_ESP"
-ESPFolder.Parent = Workspace
+-- ============================================================
+-- СОСТОЯНИЕ
+-- ============================================================
+local State = {
+    ESP             = false,
+    ShootMurder     = false,
+    TouchFling      = false,
+    AutoGrabGun     = false,
+    SitEmote        = false,
+    MenuOpen        = true,
+    RoundActive     = false,
+    Roles           = {},          -- [Player] = "Murderer" / "Sheriff" / "Innocent"
+    RoleHighlights  = {},          -- [Player] = Highlight
+    Connections     = {},
+    ActiveBanner    = nil,
+    BannerToken     = 0,
+    Sitting         = false,
+    OriginalWalk    = 16,
+    OriginalJump    = 50,
+}
 
--- ==================== ЦВЕТА ====================
-local Purple = Color3.fromRGB(150, 60, 255)
-local DarkPurple = Color3.fromRGB(22, 6, 42)
-local LightPurple = Color3.fromRGB(205, 150, 255)
-local White = Color3.fromRGB(255, 255, 255)
-local Red = Color3.fromRGB(255, 55, 55)
-local Blue = Color3.fromRGB(55, 165, 255)
-local Green = Color3.fromRGB(55, 255, 115)
+-- ============================================================
+-- УТИЛИТЫ
+-- ============================================================
+local function safe(fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then warn("[Synt4xErr0r] " .. tostring(err)) end
+    return ok
+end
 
--- ==================== РОЛИ И ОПРЕДЕЛЕНИЕ КАТКИ ====================
-local function hasToolKeyword(container, keywords)
+local function tween(obj, props, duration, easing)
+    local info = TweenInfo.new(
+        duration or 0.25,
+        easing or Enum.EasingStyle.Quint,
+        Enum.EasingDirection.Out
+    )
+    local t = TweenService:Create(obj, info, props)
+    t:Play()
+    return t
+end
+
+local function getCharacter()
+    return LocalPlayer.Character
+end
+
+local function getRoot()
+    local char = getCharacter()
+    return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function getHumanoid()
+    local char = getCharacter()
+    return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+-- ============================================================
+-- ОПРЕДЕЛЕНИЕ РОЛЕЙ (MM2)
+-- ============================================================
+local function hasTool(container, patterns)
     if not container then return false end
     for _, v in ipairs(container:GetChildren()) do
         if v:IsA("Tool") then
-            local n = v.Name:lower()
-            for _, kw in ipairs(keywords) do
-                if n:find(kw) then return true end
+            local name = v.Name:lower()
+            for _, pat in ipairs(patterns) do
+                if name:find(pat) then return true end
             end
         end
     end
     return false
 end
 
-local function getPlayerRole(player)
-    if not player or player == LP then return "Innocent" end
+local function detectRoleByTools(player)
     local char = player.Character
-    if not char then return "Innocent" end
-    local bp = player:FindFirstChildOfClass("Backpack")
+    local backpack = player:FindFirstChildOfClass("Backpack")
 
-    -- Проверка атрибута роли, если есть
-    local attr = player:GetAttribute("Role") or char:GetAttribute("Role")
-    if attr then
-        local s = tostring(attr):lower()
-        if s:find("murder") then return "Murderer" end
-        if s:find("sheriff") then return "Sheriff" end
-    end
+    local knife = hasTool(char, {"knife"}) or hasTool(backpack, {"knife"})
+    if knife then return "Murderer" end
 
-    if hasToolKeyword(char, {"knife"}) or hasToolKeyword(bp, {"knife"}) then
-        return "Murderer"
-    end
-    if hasToolKeyword(char, {"gun", "sheriff", "revolver"}) or hasToolKeyword(bp, {"gun", "sheriff", "revolver"}) then
-        return "Sheriff"
-    end
-    return "Innocent"
+    local gun = hasTool(char, {"gun", "sheriff"}) or hasTool(backpack, {"gun", "sheriff"})
+    if gun then return "Sheriff" end
+
+    return nil
 end
 
-local function isRoundActive()
-    local ok, res = pcall(function()
-        local char = LP.Character
-        if not char then return false end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if not hum or hum.Health <= 0 then return false end
+local function updateRole(player, role)
+    if not player or not role then return end
+    State.Roles[player] = role
+end
 
-        -- 1) Атрибут роли локального игрока (в активной катке роль уже не Lobby/None)
-        local myAttr = LP:GetAttribute("Role") or char:GetAttribute("Role")
-        if myAttr then
-            local s = tostring(myAttr):lower()
-            if s ~= "" and not s:find("lobby") and not s:find("spectat") and not s:find("none") then
-                return true
+local function setupRoleListeners()
+    -- Перехват RoleSelect (наиболее надёжный способ)
+    if Gameplay then
+        safe(function()
+            local roleSelect = Gameplay:FindFirstChild("RoleSelect")
+            if roleSelect and roleSelect:IsA("RemoteEvent") then
+                local conn = roleSelect.OnClientEvent:Connect(function(...)
+                    local args = {...}
+                    for _, arg in ipairs(args) do
+                        if type(arg) == "table" then
+                            for k, v in pairs(arg) do
+                                if typeof(k) == "Instance" and k:IsA("Player") then
+                                    updateRole(k, tostring(v))
+                                elseif type(k) == "string" then
+                                    local p = Players:FindFirstChild(k)
+                                    if p then updateRole(p, tostring(v)) end
+                                end
+                            end
+                        end
+                    end
+                end)
+                table.insert(State.Connections, conn)
             end
-        end
+        end)
+    end
 
-        -- 2) Наличие ножа или револьвера у любого игрока (в лобби их нет)
+    -- Периодическая проверка по инструментам (резерв)
+    local conn = RunService.Heartbeat:Connect(function()
+        if not State.RoundActive then return end
         for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LP and p.Character then
-                local r = getPlayerRole(p)
-                if r == "Murderer" or r == "Sheriff" then
-                    return true
-                end
+            if p ~= LocalPlayer then
+                local r = detectRoleByTools(p)
+                if r then updateRole(p, r) end
             end
         end
-        return false
     end)
-    return ok and res or false
+    table.insert(State.Connections, conn)
 end
 
--- ==================== ESP ====================
-local espHighlights = {}
+-- ============================================================
+-- АКТИВНОСТЬ РАУНДА
+-- ============================================================
+local function isRoundActive()
+    -- В MM2 раунд активен, когда в Workspace есть папка "Map" или
+    -- когда у игроков есть инструменты ролей. Используем комбинацию.
+    local map = Workspace:FindFirstChild("Map")
+    if map then return true end
+
+    -- Резерв: если хотя бы у одного игрока есть нож/пушка
+    for _, p in ipairs(Players:GetPlayers()) do
+        if detectRoleByTools(p) then return true end
+    end
+    return false
+end
+
+local function updateRoundState()
+    local active = isRoundActive()
+    if active == State.RoundActive then return end
+    State.RoundActive = active
+
+    if not active then
+        -- Очищаем ESP и роли при окончании раунда
+        clearAllESP()
+        State.Roles = {}
+        hideRoleBanner()
+    end
+end
+
+-- ============================================================
+-- ESP
+-- ============================================================
+local function removeHighlight(player)
+    local hl = State.RoleHighlights[player]
+    if hl and hl.Parent then hl:Destroy() end
+    State.RoleHighlights[player] = nil
+end
+
+local function createHighlight(player, role)
+    if not player or player == LocalPlayer then return end
+    local char = player.Character
+    if not char then return end
+
+    removeHighlight(player)
+
+    local color = CONFIG.RoleColors[role] or CONFIG.RoleColors.Innocent
+    local hl = Instance.new("Highlight")
+    hl.Name = "Synt4xRoleESP"
+    hl.Adornee = char
+    hl.Parent = char
+    hl.FillColor = color
+    hl.OutlineColor = color
+    hl.FillTransparency = CONFIG.ESP.FillTransparency
+    hl.OutlineTransparency = CONFIG.ESP.OutlineTransparency
+    hl.DepthMode = CONFIG.ESP.DepthMode
+
+    State.RoleHighlights[player] = hl
+end
 
 local function clearAllESP()
-    for p, hl in pairs(espHighlights) do
-        pcall(function() hl:Destroy() end)
-        espHighlights[p] = nil
+    for player in pairs(State.RoleHighlights) do
+        removeHighlight(player)
     end
-    for _, c in ipairs(ESPFolder:GetChildren()) do
-        pcall(function() c:Destroy() end)
-    end
+    State.RoleHighlights = {}
 end
 
-local function updateAllESP()
-    if not Config.ESP or not isRoundActive() then
-        if next(espHighlights) ~= nil then clearAllESP() end
+local function refreshESP()
+    if not State.ESP or not State.RoundActive then
+        clearAllESP()
         return
     end
 
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local role = State.Roles[player] or detectRoleByTools(player) or "Innocent"
+            State.Roles[player] = role
+            createHighlight(player, role)
+        end
+    end
+end
+
+-- ============================================================
+-- ROLE BANNER (правый нижний угол)
+-- ============================================================
+local function hideRoleBanner()
+    if State.ActiveBanner and State.ActiveBanner.Parent then
+        local frame = State.ActiveBanner
+        State.ActiveBanner = nil
+        tween(frame, {Position = UDim2.new(1, 20, 0.85, 0)}, 0.4)
+        task.delay(0.45, function()
+            if frame and frame.Parent then frame:Destroy() end
+        end)
+    end
+end
+
+local function showRoleBanner(murdererName, sheriffName)
+    State.BannerToken = State.BannerToken + 1
+    local token = State.BannerToken
+
+    hideRoleBanner()
+
+    local screen = Instance.new("ScreenGui")
+    screen.Name = "Synt4xRoleBanner"
+    screen.ResetOnSpawn = false
+    screen.Parent = CoreGui
+
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 240, 0, 86)
+    frame.Position = UDim2.new(1, 20, 0.85, 0) -- старт за экраном
+    frame.BackgroundTransparency = 1
+    frame.Parent = screen
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 6)
+    layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+    layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = frame
+
+    local function makeCell(text, color, order)
+        local cell = Instance.new("Frame")
+        cell.Size = UDim2.new(0, 220, 0, 38)
+        cell.BackgroundColor3 = Color3.fromRGB(15, 8, 28)
+        cell.BackgroundTransparency = 0.25
+        cell.BorderSizePixel = 0
+        cell.LayoutOrder = order
+        cell.Parent = frame
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(1, 0) -- овал
+        corner.Parent = cell
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = color
+        stroke.Thickness = 1.6
+        stroke.Transparency = 0.2
+        stroke.Parent = cell
+
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.new(1, -20, 1, 0)
+        label.Position = UDim2.new(0, 10, 0, 0)
+        label.BackgroundTransparency = 1
+        label.Text = text
+        label.TextColor3 = Color3.fromRGB(235, 220, 255)
+        label.TextScaled = true
+        label.Font = Enum.Font.GothamBold
+        label.TextXAlignment = Enum.TextXAlignment.Center
+        label.Parent = cell
+
+        return cell
+    end
+
+    makeCell(murdererName .. " murder", CONFIG.Theme.Red, 1)
+    makeCell(sheriffName .. " sheriff", CONFIG.Theme.Blue, 2)
+
+    State.ActiveBanner = frame
+
+    -- Выезд снизу вверх
+    tween(frame, {Position = UDim2.new(1, -16, 0.85, 0)}, 0.45, Enum.EasingStyle.Back)
+
+    -- Автоскрытие через 8 секунд
+    task.delay(8, function()
+        if token == State.BannerToken then
+            hideRoleBanner()
+            task.wait(0.5)
+            if screen and screen.Parent then screen:Destroy() end
+        end
+    end)
+end
+
+local function tryShowBanner()
+    if not State.RoundActive then return end
+    local murderer, sheriff = nil, nil
+
+    for player, role in pairs(State.Roles) do
+        if role == "Murderer" then murderer = player.Name end
+        if role == "Sheriff" then sheriff = player.Name end
+    end
+
+    if murderer and sheriff then
+        showRoleBanner(murderer, sheriff)
+    end
+end
+
+-- ============================================================
+-- SHOOT MURDER
+-- ============================================================
+local function findMurderer()
+    for player, role in pairs(State.Roles) do
+        if role == "Murderer" and player ~= LocalPlayer then return player end
+    end
+    -- Резерв по инструментам
     for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP then
-            local char = p.Character
-            if char and char:FindFirstChildOfClass("Humanoid") then
-                local role = getPlayerRole(p)
-                local color = (role == "Murderer" and Red) or (role == "Sheriff" and Blue) or Green
+        if p ~= LocalPlayer and detectRoleByTools(p) == "Murderer" then
+            return p
+        end
+    end
+    return nil
+end
 
-                local hl = espHighlights[p]
-                if not hl or hl.Parent ~= ESPFolder then
-                    if hl then pcall(function() hl:Destroy() end) end
-                    hl = Instance.new("Highlight")
-                    hl.Name = "ESP_" .. p.Name
-                    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                    hl.FillTransparency = 0.65
-                    hl.OutlineTransparency = 0
-                    hl.Parent = ESPFolder
-                    espHighlights[p] = hl
+local function hasGunEquipped()
+    local char = getCharacter()
+    if not char then return false end
+    for _, v in ipairs(char:GetChildren()) do
+        if v:IsA("Tool") and v.Name:lower():find("gun") then
+            return true
+        end
+    end
+    return false
+end
+
+local function getGunTool()
+    local char = getCharacter()
+    if not char then return nil end
+    for _, v in ipairs(char:GetChildren()) do
+        if v:IsA("Tool") and v.Name:lower():find("gun") then
+            return v
+        end
+    end
+    return nil
+end
+
+local function shootMurder()
+    if not State.ShootMurder then return end
+    if not hasGunEquipped() then return end
+
+    local murderer = findMurderer()
+    if not murderer then return end
+
+    local targetRoot = murderer.Character and murderer.Character:FindFirstChild("HumanoidRootPart")
+    if not targetRoot then return end
+
+    local myRoot = getRoot()
+    if not myRoot then return end
+
+    -- Сохраняем текущее направление камеры
+    local originalCFrame = Camera.CFrame
+
+    -- Плавный доворот камеры к цели (только визуально, без телепорта)
+    local targetPos = targetRoot.Position + Vector3.new(0, 0.5, 0) -- в голову/верхнюю часть
+    local lookCFrame = CFrame.new(myRoot.Position, targetPos)
+    Camera.CFrame = originalCFrame:Lerp(lookCFrame, 0.15)
+
+    task.wait(0.05)
+
+    local gun = getGunTool()
+    if gun then
+        pcall(function()
+            if gun:FindFirstChild("Activate") then
+                gun.Activate(gun)
+            else
+                -- Некоторые инструменты используют RemoteEvent / Click
+                gun:Activate()
+            end
+        end)
+    end
+
+    task.wait(0.1)
+    Camera.CFrame = originalCFrame
+end
+
+-- ============================================================
+-- TOUCH FLING
+-- ============================================================
+local FLING_COOLDOWN = 0.8
+local lastFling = 0
+
+local function flingPlayer(targetPlayer)
+    if not State.TouchFling then return end
+    if targetPlayer == LocalPlayer then return end
+    if tick() - lastFling < FLING_COOLDOWN then return end
+    lastFling = tick()
+
+    local targetChar = targetPlayer.Character
+    if not targetChar then return end
+    local targetRoot = targetChar:FindFirstChild("HumanoidRootPart")
+    if not targetRoot then return end
+
+    local myRoot = getRoot()
+    if not myRoot then return end
+
+    -- Направление от нас к цели
+    local dir = (targetRoot.Position - myRoot.Position)
+    if dir.Magnitude < 0.1 then return end
+    dir = dir.Unit
+
+    -- Сброс сетевого владения у жертвы (если есть)
+    pcall(function()
+        if targetRoot:CanSetNetworkOwnership() then
+            targetRoot:SetNetworkOwner(nil)
+        end
+    end)
+
+    -- Импульс жертве
+    pcall(function()
+        targetRoot.AssemblyLinearVelocity = dir * 180 + Vector3.new(0, 90, 0)
+        targetRoot.AssemblyAngularVelocity = Vector3.new(
+            math.random(-20, 20),
+            math.random(-20, 20),
+            math.random(-20, 20)
+        )
+    end)
+
+    -- Удержание собственного корня на месте (анти-отдача)
+    task.spawn(function()
+        for _ = 1, 4 do
+            local root = getRoot()
+            if root then
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end
+            RunService.Heartbeat:Wait()
+        end
+    end)
+end
+
+local function setupTouchFling()
+    local conn = RunService.Heartbeat:Connect(function()
+        if not State.TouchFling or not State.RoundActive then return end
+
+        local myRoot = getRoot()
+        if not myRoot then return end
+        local myHum = getHumanoid()
+        if not myHum or myHum.Health <= 0 then return end
+
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then
+                local char = player.Character
+                if char then
+                    local root = char:FindFirstChild("HumanoidRootPart")
+                    if root then
+                        local dist = (root.Position - myRoot.Position).Magnitude
+                        if dist < 4.5 then -- радиус касания
+                            flingPlayer(player)
+                        end
+                    end
                 end
-                hl.Adornee = char
-                hl.FillColor = color
-                hl.OutlineColor = color
-            end
-        end
-    end
-end
-
--- ==================== GUI И МАСШТАБ ПОД ТЕЛЕФОН ====================
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "Synt4xErr0r"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.IgnoreGuiInset = true
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.DisplayOrder = 999
-ScreenGui.Parent = LP:WaitForChild("PlayerGui")
-
-local function getScreenSize()
-    local sz = ScreenGui.AbsoluteSize
-    if sz.X < 50 or sz.Y < 50 then
-        sz = Camera.ViewportSize
-    end
-    return sz
-end
-
--- ==================== ЗАСТАВКА ЗАГРУЗКИ ПО СЕРЕДИНЕ ====================
-local LoadingFrame = Instance.new("Frame")
-LoadingFrame.Name = "LoadingSplash"
-LoadingFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-LoadingFrame.Position = UDim2.fromScale(0.5, 0.5)
-LoadingFrame.Size = UDim2.new(0, 210, 0, 74)
-LoadingFrame.BackgroundColor3 = DarkPurple
-LoadingFrame.BackgroundTransparency = 0.05
-LoadingFrame.BorderSizePixel = 0
-LoadingFrame.Parent = ScreenGui
-
-local LoadCorner = Instance.new("UICorner")
-LoadCorner.CornerRadius = UDim.new(0, 14)
-LoadCorner.Parent = LoadingFrame
-
-local LoadStroke = Instance.new("UIStroke")
-LoadStroke.Color = Purple
-LoadStroke.Thickness = 2
-LoadStroke.Parent = LoadingFrame
-
-local LoadTitle = Instance.new("TextLabel")
-LoadTitle.BackgroundTransparency = 1
-LoadTitle.Position = UDim2.new(0, 0, 0, 10)
-LoadTitle.Size = UDim2.new(1, 0, 0, 26)
-LoadTitle.Font = Enum.Font.GothamBlack
-LoadTitle.Text = "Synt4xErr0r ❄"
-LoadTitle.TextColor3 = LightPurple
-LoadTitle.TextSize = 18
-LoadTitle.Parent = LoadingFrame
-
-local LoadBarBg = Instance.new("Frame")
-LoadBarBg.Position = UDim2.new(0.1, 0, 0, 46)
-LoadBarBg.Size = UDim2.new(0.8, 0, 0, 8)
-LoadBarBg.BackgroundColor3 = Color3.fromRGB(50, 20, 80)
-LoadBarBg.BorderSizePixel = 0
-LoadBarBg.Parent = LoadingFrame
-local LbCorner = Instance.new("UICorner")
-LbCorner.CornerRadius = UDim.new(1, 0)
-LbCorner.Parent = LoadBarBg
-
-local LoadBarFill = Instance.new("Frame")
-LoadBarFill.Size = UDim2.new(0, 0, 1, 0)
-LoadBarFill.BackgroundColor3 = Purple
-LoadBarFill.BorderSizePixel = 0
-LoadBarFill.Parent = LoadBarBg
-local LfCorner = Instance.new("UICorner")
-LfCorner.CornerRadius = UDim.new(1, 0)
-LfCorner.Parent = LoadBarFill
-
--- ==================== ПЛАВНОЕ ПЕРЕТАСКИВАНИЕ ("КАК ВОДА") ====================
-local dragItems = {} -- {obj=GuiObject, target=Vector2, current=Vector2, active=bool, input=InputObject, startInput=Vector2, startTarget=Vector2, scaleObj=UIScale}
-local activeDrag = nil
-local dragThresholdMoved = 0
-
-local function clampToScreen(obj, pos)
-    local scr = getScreenSize()
-    local abs = obj.AbsoluteSize
-    local x = math.clamp(pos.X, 4, math.max(4, scr.X - abs.X - 4))
-    local y = math.clamp(pos.Y, 4, math.max(4, scr.Y - abs.Y - 4))
-    return Vector2.new(x, y)
-end
-
-local function registerDraggable(obj, dragArea, onTap)
-    local entry = {
-        obj = obj,
-        target = Vector2.new(obj.Position.X.Offset, obj.Position.Y.Offset),
-        current = Vector2.new(obj.Position.X.Offset, obj.Position.Y.Offset),
-        dragging = false,
-        startInput = Vector2.zero,
-        startTarget = Vector2.zero,
-        moved = 0,
-        onTap = onTap,
-        inputObj = nil,
-    }
-    table.insert(dragItems, entry)
-
-    dragArea.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-            entry.dragging = true
-            entry.inputObj = input
-            entry.startInput = Vector2.new(input.Position.X, input.Position.Y)
-            entry.startTarget = entry.target
-            entry.moved = 0
-            activeDrag = entry
-
-            -- лёгкий "водяной" отклик при захвате
-            if obj:FindFirstChildOfClass("UIScale") then
-                local us = obj:FindFirstChildOfClass("UIScale")
-                TweenService:Create(us, TweenInfo.new(0.15, Enum.EasingStyle.Sine), {Scale = us.Scale * 0.96}):Play()
             end
         end
     end)
+    table.insert(State.Connections, conn)
+end
 
-    UserInputService.InputChanged:Connect(function(input)
-        if entry.dragging and input == entry.inputObj then
-            local cur = Vector2.new(input.Position.X, input.Position.Y)
-            local delta = cur - entry.startInput
-            entry.moved = math.max(entry.moved, delta.Magnitude)
-            local newTarget = entry.startTarget + delta
-            entry.target = clampToScreen(obj, newTarget)
+-- ============================================================
+-- AUTO GRAB GUN
+-- ============================================================
+local grabInProgress = false
+
+local function findDroppedGun()
+    local gunDrop = Workspace:FindFirstChild("GunDrop", true)
+    if gunDrop and gunDrop:IsA("BasePart") then return gunDrop end
+    -- Иногда выпавшее оружие — Tool в Workspace
+    for _, v in ipairs(Workspace:GetDescendants()) do
+        if v:IsA("Tool") and v.Name:lower():find("gun") then
+            local handle = v:FindFirstChild("Handle")
+            if handle and handle:IsA("BasePart") then return handle end
         end
-    end)
-
-    UserInputService.InputEnded:Connect(function(input)
-        if entry.dragging and input == entry.inputObj then
-            entry.dragging = false
-            entry.inputObj = nil
-            if activeDrag == entry then activeDrag = nil end
-
-            if obj:FindFirstChildOfClass("UIScale") then
-                local us = obj:FindFirstChildOfClass("UIScale")
-                TweenService:Create(us, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = us:GetAttribute("BaseScale") or 1}):Play()
-            end
-
-            -- Если это был короткий тап без перетаскивания — вызываем onTap
-            if entry.moved < 7 and entry.onTap then
-                entry.onTap()
-            end
-        end
-    end)
-end
-
--- Плавный цикл движения (эффект воды/инерции)
-RunService.RenderStepped:Connect(function(dt)
-    local alpha = 1 - math.exp(-dt * 14) -- плавное догоняние пальца
-    for _, item in ipairs(dragItems) do
-        item.target = clampToScreen(item.obj, item.target)
-        item.current = item.current:Lerp(item.target, alpha)
-        item.obj.Position = UDim2.fromOffset(math.floor(item.current.X + 0.5), math.floor(item.current.Y + 0.5))
     end
-end)
-
--- ==================== ИКОНКА S (ЧЁРНАЯ НЕОНОВАЯ С ПЕРЕЛИВКОЙ) ====================
-local ICON_BASE_SIZE = 48
-local IconBtn = Instance.new("TextButton")
-IconBtn.Name = "Synt4xIcon"
-IconBtn.BackgroundColor3 = Color3.fromRGB(6, 6, 10)
-IconBtn.BorderSizePixel = 0
-IconBtn.Size = UDim2.fromOffset(ICON_BASE_SIZE, ICON_BASE_SIZE)
-IconBtn.Position = UDim2.fromOffset(12, 12)
-IconBtn.Text = ""
-IconBtn.AutoButtonColor = false
-IconBtn.Active = true
-IconBtn.ZIndex = 50
-IconBtn.Parent = ScreenGui
-
-local IconCorner = Instance.new("UICorner")
-IconCorner.CornerRadius = UDim.new(1, 0)
-IconCorner.Parent = IconBtn
-
--- Неоновая обводка с белой переливкой (2 слоя: свечение + чёткий контур)
-local IconGlowStroke = Instance.new("UIStroke")
-IconGlowStroke.Color = White
-IconGlowStroke.Thickness = 6
-IconGlowStroke.Transparency = 0.72
-IconGlowStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-IconGlowStroke.Parent = IconBtn
-
-local IconGradGlow = Instance.new("UIGradient")
-IconGradGlow.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0.00, Purple),
-    ColorSequenceKeypoint.new(0.45, White),
-    ColorSequenceKeypoint.new(0.55, White),
-    ColorSequenceKeypoint.new(1.00, Purple),
-})
-IconGradGlow.Parent = IconGlowStroke
-
-local IconStroke = Instance.new("UIStroke")
-IconStroke.Color = White
-IconStroke.Thickness = 2.2
-IconStroke.Transparency = 0.05
-IconStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-IconStroke.Parent = IconBtn
-
-local IconGrad = Instance.new("UIGradient")
-IconGrad.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0.00, Color3.fromRGB(120, 60, 255)),
-    ColorSequenceKeypoint.new(0.40, Color3.fromRGB(255, 255, 255)),
-    ColorSequenceKeypoint.new(0.60, Color3.fromRGB(255, 255, 255)),
-    ColorSequenceKeypoint.new(1.00, Color3.fromRGB(120, 60, 255)),
-})
-IconGrad.Parent = IconStroke
-
--- Буква S по центру
-local IconS = Instance.new("TextLabel")
-IconS.Name = "IconLetter"
-IconS.BackgroundTransparency = 1
-IconS.Size = UDim2.new(1, 0, 1, 0)
-IconS.Font = Enum.Font.GothamBlack
-IconS.Text = "S"
-IconS.TextColor3 = White
-IconS.TextSize = 26
-IconS.ZIndex = 51
-IconS.Parent = IconBtn
-
-local IconSTextStroke = Instance.new("UIStroke")
-IconSTextStroke.Color = White
-IconSTextStroke.Thickness = 1
-IconSTextStroke.Transparency = 0.35
-IconSTextStroke.Parent = IconS
-
--- Масштабирование иконки под экран
-local IconScale = Instance.new("UIScale")
-IconScale.Scale = 1
-IconScale:SetAttribute("BaseScale", 1)
-IconScale.Parent = IconBtn
-
--- Анимация белой переливки на иконке
-RunService.RenderStepped:Connect(function()
-    local t = tick()
-    local offset = (math.sin(t * 2.2) + 1) * 0.5
-    IconGrad.Offset = Vector2.new(offset - 0.5, offset * 0.2 - 0.1)
-    IconGradGlow.Offset = Vector2.new(-offset + 0.5, -offset * 0.2 + 0.1)
-end)
-
--- ==================== ОСНОВНОЕ МЕНЮ ====================
-local PANEL_W = 230
-local PANEL_H = 300
-
-local MainFrame = Instance.new("Frame")
-MainFrame.Name = "MainFrame"
-MainFrame.BackgroundColor3 = DarkPurple
-MainFrame.BackgroundTransparency = 0.06
-MainFrame.BorderSizePixel = 0
-MainFrame.ClipsDescendants = true
-MainFrame.Size = UDim2.fromOffset(PANEL_W, PANEL_H)
-MainFrame.Position = UDim2.fromOffset(100, 100)
-MainFrame.Visible = false
-MainFrame.Parent = ScreenGui
-
-local MainScale = Instance.new("UIScale")
-MainScale.Scale = 1
-MainScale:SetAttribute("BaseScale", 1)
-MainScale.Parent = MainFrame
-
-local MainCorner = Instance.new("UICorner")
-MainCorner.CornerRadius = UDim.new(0, 14)
-MainCorner.Parent = MainFrame
-
-local MainStroke = Instance.new("UIStroke")
-MainStroke.Color = Purple
-MainStroke.Thickness = 2
-MainStroke.Transparency = 0.1
-MainStroke.Parent = MainFrame
-
--- Шапка (за неё таскаем + на ней название Synt4xErr0r слева сверху)
-local Header = Instance.new("TextButton")
-Header.Name = "Header"
-Header.BackgroundTransparency = 1
-Header.Size = UDim2.new(1, 0, 0, 38)
-Header.Text = ""
-Header.AutoButtonColor = false
-Header.Active = true
-Header.Parent = MainFrame
-
-local TitleLabel = Instance.new("TextLabel")
-TitleLabel.BackgroundTransparency = 1
-TitleLabel.Position = UDim2.new(0, 12, 0, 5)
-TitleLabel.Size = UDim2.new(1, -55, 0, 28)
-TitleLabel.Font = Enum.Font.GothamBlack
-TitleLabel.Text = "Synt4xErr0r"
-TitleLabel.TextColor3 = LightPurple
-TitleLabel.TextSize = 18
-TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-TitleLabel.Parent = Header
-
--- Новогодние снежинки
-for i = 1, 3 do
-    local snow = Instance.new("TextLabel")
-    snow.BackgroundTransparency = 1
-    snow.AnchorPoint = Vector2.new(1, 0)
-    snow.Position = UDim2.new(1, -8 - (i - 1) * 13, 0, 5 + (i % 2) * 4)
-    snow.Size = UDim2.new(0, 16, 0, 20)
-    snow.Font = Enum.Font.GothamBold
-    snow.Text = "❄"
-    snow.TextColor3 = (i == 2) and Purple or White
-    snow.TextSize = 13
-    snow.Parent = Header
+    return nil
 end
 
--- Кнопка сворачивания в шапке (на случай если иконка далеко)
-local MinBtn = Instance.new("TextButton")
-MinBtn.BackgroundTransparency = 1
-MinBtn.AnchorPoint = Vector2.new(1, 0)
-MinBtn.Position = UDim2.new(1, -6, 0, 4)
-MinBtn.Size = UDim2.fromOffset(26, 26)
-MinBtn.Font = Enum.Font.GothamBlack
-MinBtn.Text = "–"
-MinBtn.TextColor3 = White
-MinBtn.TextSize = 16
-MinBtn.Parent = Header
+local function autoGrabGun()
+    if not State.AutoGrabGun or grabInProgress then return end
+    grabInProgress = true
 
-local Separator = Instance.new("Frame")
-Separator.BackgroundColor3 = Purple
-Separator.BackgroundTransparency = 0.45
-Separator.BorderSizePixel = 0
-Separator.Position = UDim2.new(0, 10, 0, 38)
-Separator.Size = UDim2.new(1, -20, 0, 1)
-Separator.Parent = MainFrame
-
-local Content = Instance.new("Frame")
-Content.Name = "Content"
-Content.BackgroundTransparency = 1
-Content.Position = UDim2.new(0, 8, 0, 44)
-Content.Size = UDim2.new(1, -16, 1, -52)
-Content.Parent = MainFrame
-
-local ContentLayout = Instance.new("UIListLayout")
-ContentLayout.Padding = UDim.new(0, 6)
-ContentLayout.SortOrder = Enum.SortOrder.LayoutOrder
-ContentLayout.Parent = Content
-
--- Forward declare
-local ShootOverlay = nil
-local SitToggleBtn = nil
-
-local function createToggle(name, order, callback)
-    local btn = Instance.new("TextButton")
-    btn.Name = name
-    btn.BackgroundColor3 = Color3.fromRGB(46, 16, 80)
-    btn.BorderSizePixel = 0
-    btn.LayoutOrder = order
-    btn.Size = UDim2.new(1, 0, 0, 34)
-    btn.Font = Enum.Font.GothamBold
-    btn.Text = "  " .. name .. "  [OFF]"
-    btn.TextColor3 = White
-    btn.TextSize = 13
-    btn.TextXAlignment = Enum.TextXAlignment.Left
-    btn.AutoButtonColor = false
-    btn.Parent = Content
-
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 9)
-    c.Parent = btn
-
-    local s = Instance.new("UIStroke")
-    s.Color = Purple
-    s.Thickness = 1.2
-    s.Transparency = 0.25
-    s.Parent = btn
-
-    btn.MouseButton1Click:Connect(function()
-        callback(btn)
-    end)
-    return btn
-end
-
--- 1. ESP
-createToggle("ESP", 1, function(btn)
-    Config.ESP = not Config.ESP
-    btn.Text = "  ESP  [" .. (Config.ESP and "ON" or "OFF") .. "]"
-    btn.TextColor3 = Config.ESP and Green or White
-    updateAllESP()
-end)
-
--- 2. Shoot Murder
-createToggle("Shoot Murder", 2, function(btn)
-    Config.ShootMurder = not Config.ShootMurder
-    btn.Text = "  Shoot Murder  [" .. (Config.ShootMurder and "ON" or "OFF") .. "]"
-    btn.TextColor3 = Config.ShootMurder and Red or White
-    if ShootOverlay then
-        ShootOverlay.Visible = Config.ShootMurder
+    local gunPart = findDroppedGun()
+    if not gunPart then
+        grabInProgress = false
+        return
     end
-end)
 
--- 3. Touch Fling
-createToggle("Touch Fling", 3, function(btn)
-    Config.TouchFling = not Config.TouchFling
-    btn.Text = "  Touch Fling  [" .. (Config.TouchFling and "ON" or "OFF") .. "]"
-    btn.TextColor3 = Config.TouchFling and Green or White
-end)
+    local root = getRoot()
+    local hum = getHumanoid()
+    if not root or not hum or hum.Health <= 0 then
+        grabInProgress = false
+        return
+    end
 
--- 4. Auto Grab Gun
-createToggle("Auto Grab Gun", 4, function(btn)
-    Config.AutoGrabGun = not Config.AutoGrabGun
-    btn.Text = "  Auto Grab Gun  [" .. (Config.AutoGrabGun and "ON" or "OFF") .. "]"
-    btn.TextColor3 = Config.AutoGrabGun and Green or White
-end)
+    local originalPos = root.CFrame
 
--- 5. Sit Emote
-SitToggleBtn = createToggle("Sit Emote", 5, function(btn)
-    if Config.SitEmote then
-        stopSitEmote()
+    -- Телепорт к пистолету
+    pcall(function()
+        root.CFrame = CFrame.new(gunPart.Position + Vector3.new(0, 1, 0))
+    end)
+
+    task.wait(0.1)
+
+    -- Попытка подобрать (иногда достаточно коснуться, но можно и через ProximityPrompt)
+    pcall(function()
+        local prompt = gunPart:FindFirstChildOfClass("ProximityPrompt")
+        if prompt then prompt:InputHoldBegin() end
+    end)
+
+    task.wait(0.15)
+
+    -- Возврат обратно
+    pcall(function()
+        root.CFrame = originalPos
+    end)
+
+    task.wait(0.1)
+    grabInProgress = false
+end
+
+-- ============================================================
+-- SIT EMOTE
+-- ============================================================
+local SIT_ANIMATION_ID = "rbxassetid://2506281703" -- стандартная анимация сидения
+
+local function setSitEmote(enabled)
+    State.SitEmote = enabled
+    local char = getCharacter()
+    local hum = getHumanoid()
+    if not char or not hum then return end
+
+    if enabled then
+        State.OriginalWalk = hum.WalkSpeed
+        State.OriginalJump = hum.JumpPower
+
+        hum.WalkSpeed = 0
+        hum.JumpPower = 0
+
+        local anim = Instance.new("Animation")
+        anim.AnimationId = SIT_ANIMATION_ID
+        local track = hum:LoadAnimation(anim)
+        track:Play()
+
+        State.SitAnim = track
+        State.SitAnimObj = anim
+        State.Sitting = true
     else
-        startSitEmote()
-    end
-end)
-
-local Hint = Instance.new("TextLabel")
-Hint.BackgroundTransparency = 1
-Hint.LayoutOrder = 6
-Hint.Size = UDim2.new(1, 0, 0, 20)
-Hint.Font = Enum.Font.GothamMedium
-Hint.Text = "emotes: sit on / off"
-Hint.TextColor3 = LightPurple
-Hint.TextSize = 11
-Hint.Parent = Content
-
--- ==================== АНИМАЦИЯ ВТЯГИВАНИЯ/РАСКРЫТИЯ МЕНЮ ====================
-local menuRestPos = Vector2.new(100, 100)
-local menuAnimating = false
-
-local function positionMenuCenter()
-    local scr = getScreenSize()
-    local scale = MainScale.Scale
-    local w = PANEL_W * scale
-    local h = PANEL_H * scale
-    local px = math.floor((scr.X - w) * 0.5)
-    local py = math.floor((scr.Y - h) * 0.5)
-    menuRestPos = Vector2.new(px, py)
-    MainFrame.Position = UDim2.fromOffset(px, py)
-    -- Обновляем target в dragItems
-    for _, item in ipairs(dragItems) do
-        if item.obj == MainFrame then
-            item.target = menuRestPos
-            item.current = menuRestPos
+        if State.SitAnim then
+            State.SitAnim:Stop()
+            State.SitAnim:Destroy()
+            State.SitAnim = nil
         end
+        if State.SitAnimObj then
+            State.SitAnimObj:Destroy()
+            State.SitAnimObj = nil
+        end
+
+        hum.WalkSpeed = State.OriginalWalk or 16
+        hum.JumpPower = State.OriginalJump or 50
+        State.Sitting = false
     end
 end
 
-local function collapseMenuToIcon()
-    if menuAnimating then return end
-    menuAnimating = true
-    Config.MenuExpanded = false
+-- ============================================================
+-- UI: ЗАГРУЗОЧНЫЙ ЭКРАН
+-- ============================================================
+local function createLoadingScreen()
+    local screen = Instance.new("ScreenGui")
+    screen.Name = "Synt4xLoading"
+    screen.ResetOnSpawn = false
+    screen.IgnoreGuiInset = true
+    screen.Parent = CoreGui
 
-    local scr = getScreenSize()
-    local iconPos = Vector2.new(IconBtn.Position.X.Offset, IconBtn.Position.Y.Offset)
-    local iconSize = ICON_BASE_SIZE * IconScale.Scale
-    local targetX = iconPos.X + iconSize * 0.5 - (PANEL_W * MainScale.Scale) * 0.5
-    local targetY = iconPos.Y + iconSize * 0.5 - (PANEL_H * MainScale.Scale) * 0.5
-
-    -- Анимируем размер к маленькому и уезд к иконке
-    local twPos = TweenService:Create(MainFrame, TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDi
+    local bg = Instance.new(
