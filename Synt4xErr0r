@@ -1,55 +1,84 @@
 -- ============================================
--- Synt4xErr0r v6.0
+-- Synt4xErr0r v7.0
 -- Murder Mystery 2 | Arceus | Mobile
+-- Apple Emoji + Customization Edition
 -- ============================================
 
--- ==================== SERVICES ====================
-local Players            = game:GetService("Players")
-local RunService         = game:GetService("RunService")
-local UserInputService   = game:GetService("UserInputService")
-local TweenService       = game:GetService("TweenService")
-local Lighting           = game:GetService("Lighting")
-local TeleportService    = game:GetService("TeleportService")
-local SoundService       = game:GetService("SoundService")
-local Stats              = game:GetService("Stats")
-local TextChatService    = game:GetService("TextChatService")
-local HttpService        = game:GetService("HttpService")
-local CoreGui            = game:GetService("CoreGui")
+-- ==================== 1. SERVICES ====================
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService     = game:GetService("TweenService")
+local Lighting         = game:GetService("Lighting")
+local TeleportService  = game:GetService("TeleportService")
+local SoundService     = game:GetService("SoundService")
+local Stats            = game:GetService("Stats")
+local TextChatService  = game:GetService("TextChatService")
+local HttpService      = game:GetService("HttpService")
+local CoreGui          = game:GetService("CoreGui")
 
-local LP    = Players.LocalPlayer
+local LP     = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 
--- ==================== STATE / CONFIG ====================
+-- ==================== 2. CONFIG / STATE ====================
 local Synt4xErr0r = {
-    Version = "6.0",
+    Version = "7.0",
     DEBUG = false,
     State = {
-        functions    = {},
-        connections  = {},
-        highlights   = {},
-        ui           = {},
-        stats        = { kills = 0, deaths = 0, wins = 0, rounds = 0 },
-        killfeed     = {},
-        round = {
-            active = false, murderer = nil, sheriff = nil,
-            role = nil, timeLeft = 0, startTime = 0,
-        },
+        functions = {},
+        connections = {},
+        highlights = {},
+        ui = {},
+        stats = { kills = 0, deaths = 0, wins = 0, rounds = 0 },
+        killfeed = {},
+        round = { active = false, murderer = nil, sheriff = nil, role = nil, timeLeft = 0, startTime = 0 },
         character = nil, humanoid = nil, rootPart = nil,
+        custom = {
+            theme = "Midnight Purple",
+            accent = Color3.fromRGB(176, 38, 255),
+            accentBright = Color3.fromRGB(217, 70, 239),
+            bgDark = Color3.fromRGB(26, 11, 46),
+            bgMid = Color3.fromRGB(45, 27, 78),
+            text = Color3.fromRGB(255, 255, 255),
+            lavender = Color3.fromRGB(233, 213, 255),
+            frostWhite = Color3.fromRGB(245, 240, 255),
+            iceBlue = Color3.fromRGB(165, 243, 252),
+            gold = Color3.fromRGB(253, 230, 138),
+            red = Color3.fromRGB(239, 68, 68),
+            blue = Color3.fromRGB(59, 130, 246),
+            green = Color3.fromRGB(34, 197, 94),
+            panelTransparency = 0.15,
+            cornerRadius = 10,
+            neonThickness = 1.5,
+            neonGlow = true,
+            snowEnabled = true,
+            snowDensity = 45,
+            snowSpeed = 1.0,
+            treeEnabled = true,
+            ornamentsEnabled = true,
+            appleEmoji = true,
+            uiScaleMult = 1.0,
+            glassEffect = false,
+        },
     },
     Config = {
-        colors = {
-            bgDark     = Color3.fromRGB(26, 11, 46),
-            bgMid      = Color3.fromRGB(45, 27, 78),
-            neon       = Color3.fromRGB(176, 38, 255),
-            neonBright = Color3.fromRGB(217, 70, 239),
-            lavender   = Color3.fromRGB(233, 213, 255),
-            frostWhite = Color3.fromRGB(245, 240, 255),
-            iceBlue    = Color3.fromRGB(165, 243, 252),
-            gold       = Color3.fromRGB(253, 230, 138),
-            red        = Color3.fromRGB(239, 68, 68),
-            blue       = Color3.fromRGB(59, 130, 246),
-            green      = Color3.fromRGB(34, 197, 94),
+        themes = {
+            ["Midnight Purple"] = { bgDark = Color3.fromRGB(26, 11, 46), bgMid = Color3.fromRGB(45, 27, 78), accent = Color3.fromRGB(176, 38, 255), accentBright = Color3.fromRGB(217, 70, 239), text = Color3.fromRGB(255, 255, 255) },
+            ["Neon Cyber"]      = { bgDark = Color3.fromRGB(8, 12, 24),   bgMid = Color3.fromRGB(15, 23, 42),  accent = Color3.fromRGB(0, 255, 255),   accentBright = Color3.fromRGB(56, 189, 248), text = Color3.fromRGB(240, 249, 255) },
+            ["Crimson Blood"]   = { bgDark = Color3.fromRGB(28, 8, 12),   bgMid = Color3.fromRGB(55, 12, 20),  accent = Color3.fromRGB(239, 68, 68),   accentBright = Color3.fromRGB(248, 113, 113), text = Color3.fromRGB(255, 241, 242) },
+            ["Ice Frost"]       = { bgDark = Color3.fromRGB(14, 26, 38),  bgMid = Color3.fromRGB(30, 58, 82),  accent = Color3.fromRGB(165, 243, 252), accentBright = Color3.fromRGB(224, 242, 254), text = Color3.fromRGB(240, 249, 255) },
+            ["Christmas Gold"]  = { bgDark = Color3.fromRGB(20, 18, 10),  bgMid = Color3.fromRGB(48, 42, 20),  accent = Color3.fromRGB(253, 230, 138), accentBright = Color3.fromRGB(250, 204, 21), text = Color3.fromRGB(255, 251, 235) },
+            ["iOS Dark Glass"]  = { bgDark = Color3.fromRGB(10, 10, 12),  bgMid = Color3.fromRGB(28, 28, 30),  accent = Color3.fromRGB(163, 163, 163), accentBright = Color3.fromRGB(244, 244, 245), text = Color3.fromRGB(255, 255, 255) },
         },
+        themeOrder = { "Midnight Purple", "Neon Cyber", "Crimson Blood", "Ice Frost", "Christmas Gold", "iOS Dark Glass" },
+        accents = {
+            { name = "Purple", accent = Color3.fromRGB(176, 38, 255), bright = Color3.fromRGB(217, 70, 239) },
+            { name = "Cyan",   accent = Color3.fromRGB(0, 255, 255),  bright = Color3.fromRGB(56, 189, 248) },
+            { name = "Crimson",accent = Color3.fromRGB(239, 68, 68),  bright = Color3.fromRGB(248, 113, 113) },
+            { name = "Gold",   accent = Color3.fromRGB(253, 230, 138),bright = Color3.fromRGB(250, 204, 21) },
+            { name = "White",  accent = Color3.fromRGB(228, 228, 231),bright = Color3.fromRGB(255, 255, 255) },
+        },
+        accentIndex = 1,
         sizes = {
             panelWidthMin = 420, panelWidthMax = 640,
             panelHeightMin = 260, panelHeightMax = 420,
@@ -62,15 +91,12 @@ local Synt4xErr0r = {
         searchDebounce = 0.15, roundCheckRate = 0.5, radarSize = 160,
     },
 }
-Synt4xErr0r.State.character = LP.Character
-Synt4xErr0r.State.humanoid  = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-Synt4xErr0r.State.rootPart  = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
 
 local State  = Synt4xErr0r.State
 local Config = Synt4xErr0r.Config
-local C      = Config.colors
+local C      = State.custom -- активная палитра/настройки
 
--- ==================== UTILS ====================
+-- ==================== 3. UTILS ====================
 local Utils = {}
 function Utils.pcallW(fn, ...)
     local ok, err = pcall(fn, ...)
@@ -92,7 +118,7 @@ function Utils.removeConn(key)
     local c = State.connections[key]
     if c then Utils.pcallW(function() c:Disconnect() end); State.connections[key] = nil end
 end
-function Utils.getChar() return State.character or (LP.Character) end
+function Utils.getChar() return State.character or LP.Character end
 function Utils.getHum()
     local c = Utils.getChar()
     return (c and c:FindFirstChildOfClass("Humanoid")) or State.humanoid
@@ -110,62 +136,157 @@ end
 function Utils.notify(msg, kind)
     if State.ui and State.ui.notify then State.ui.notify(msg, kind or "info") end
 end
-
--- ==================== THEME ====================
-local Theme = {}
-function Theme.corner(parent, r)
-    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 8); c.Parent = parent; return c
+function Utils.bindChar(char)
+    if not char then return end
+    State.character = char
+    State.humanoid  = char:FindFirstChildOfClass("Humanoid")
+    State.rootPart  = char:FindFirstChild("HumanoidRootPart")
 end
-function Theme.stroke(parent, color, thickness, transparency)
+Utils.bindChar(LP.Character)
+
+-- ==================== 4. THEME ENGINE / LAYOUT ====================
+local ThemeEngine = {}
+local dynamicCorners = {}
+
+function ThemeEngine.setAttr(inst, role)
+    inst:SetAttribute("_themeColor", role)
+    return inst
+end
+
+function ThemeEngine.corner(parent, r, isDynamic)
+    local c = Instance.new("UICorner")
+    local rad = r or C.cornerRadius
+    c.CornerRadius = UDim.new(0, rad)
+    c.Parent = parent
+    if isDynamic ~= false then
+        table.insert(dynamicCorners, c)
+    end
+    return c
+end
+
+function ThemeEngine.stroke(parent, role, thickness, transparency, isNeon)
     local s = Instance.new("UIStroke")
-    s.Color = color or C.neon
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     s.Thickness = thickness or 1.5
     s.Transparency = transparency or 0
-    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Color = C[role] or C.accent
+    s:SetAttribute("_strokeRole", role or "accent")
+    if isNeon then s:SetAttribute("_neon", true) end
     s.Parent = parent
     return s
 end
-function Theme.gradient(parent, colors, rotation)
+
+function ThemeEngine.gradient(parent, colors, rotation)
     local g = Instance.new("UIGradient")
     local seq = {}
     for i, col in ipairs(colors) do
-        table.insert(seq, ColorSequenceKeypoint.new((i-1)/(#colors-1), col))
+        table.insert(seq, ColorSequenceKeypoint.new((i - 1) / (#colors - 1), col))
     end
     g.Color = ColorSequence.new(seq)
     g.Rotation = rotation or 0
     g.Parent = parent
     return g
 end
-function Theme.label(parent, text, size, color, font, strokeTransparency)
+
+function ThemeEngine.label(parent, text, size, role, font, strokeTransparency)
     local l = Instance.new("TextLabel")
     l.BackgroundTransparency = 1
     l.Text = text or ""
     l.TextSize = size or Config.sizes.bodyTextSize
-    l.TextColor3 = color or Color3.fromRGB(255,255,255)
-    l.Font = font or Enum.Font.GothamMedium
-    l.TextStrokeColor3 = C.neon
+    l.TextColor3 = C[role or "text"] or C.text
+    l.Font = font or Enum.Font.GothamBold
+    l.TextStrokeColor3 = C.accent
     l.TextStrokeTransparency = strokeTransparency or 0.6
+    l:SetAttribute("_textRole", role or "text")
     l.Parent = parent
     return l
 end
 
--- ==================== LAYOUT ====================
-local Layout = {}
-function Layout.getViewport()
-    return workspace.CurrentCamera.ViewportSize
+function ThemeEngine.applyTheme(themeName)
+    local t = Config.themes[themeName]
+    if not t then return end
+    C.theme = themeName
+    C.bgDark = t.bgDark
+    C.bgMid = t.bgMid
+    C.accent = t.accent
+    C.accentBright = t.accentBright
+    C.text = t.text
+    ThemeEngine.applyAll()
 end
+
+function ThemeEngine.applyAccent(idx)
+    local a = Config.accents[idx]
+    if not a then return end
+    Config.accentIndex = idx
+    C.accent = a.accent
+    C.accentBright = a.bright
+    ThemeEngine.applyAll()
+end
+
+function ThemeEngine.applyAll()
+    local sg = State.ui.screenGui
+    if sg then
+        for _, inst in ipairs(sg:GetDescendants()) do
+            local role = inst:GetAttribute("_themeColor")
+            if role and C[role] then
+                if inst:IsA("Frame") or inst:IsA("TextButton") or inst:IsA("TextBox") then
+                    inst.BackgroundColor3 = C[role]
+                elseif inst:IsA("TextLabel") then
+                    inst.TextColor3 = C[role]
+                end
+            end
+            if inst:IsA("UIStroke") then
+                local sRole = inst:GetAttribute("_strokeRole")
+                if sRole and C[sRole] then
+                    inst.Color = C[sRole]
+                end
+                if inst:GetAttribute("_neon") then
+                    inst.Thickness = C.neonThickness
+                end
+            end
+            local tRole = inst:GetAttribute("_textRole")
+            if tRole and inst:IsA("TextLabel") and C[tRole] then
+                inst.TextColor3 = C[tRole]
+                inst.TextStrokeColor3 = C.accent
+            end
+        end
+    end
+    for _, c in ipairs(dynamicCorners) do
+        if c and c.Parent then
+            c.CornerRadius = UDim.new(0, C.cornerRadius)
+        end
+    end
+    if State.ui.panel then
+        State.ui.panel.BackgroundTransparency = C.panelTransparency
+    end
+    if State.ui.glassOverlay then
+        State.ui.glassOverlay.Visible = C.glassEffect
+    end
+    if State.ui.tree then
+        State.ui.tree.Visible = C.treeEnabled
+    end
+    if State.ui.ornaments then
+        for _, o in ipairs(State.ui.ornaments) do
+            o.frame.Visible = C.ornamentsEnabled
+        end
+    end
+    Layout.recalculate()
+end
+
+local Layout = {}
 function Layout.calc()
-    local vp = Layout.getViewport()
+    local vp = workspace.CurrentCamera.ViewportSize
     local panelW = math.clamp(vp.X * Config.sizes.panelWidthRatio,  Config.sizes.panelWidthMin,  Config.sizes.panelWidthMax)
     local panelH = math.clamp(vp.Y * Config.sizes.panelHeightRatio, Config.sizes.panelHeightMin, Config.sizes.panelHeightMax)
     local cellW  = math.clamp(panelW * Config.sizes.cellColumnRatio, Config.sizes.cellColumnMin, Config.sizes.cellColumnMax)
-    local scale  = math.clamp(vp.X / 1000, 0.75, 1.0)
+    local baseScale = math.clamp(vp.X / 1000, 0.75, 1.0)
+    local scale  = math.clamp(baseScale * (C.uiScaleMult or 1.0), 0.7, 1.25)
     return {
         vp = vp, panelW = panelW, panelH = panelH, cellW = cellW, scale = scale,
         titleSize = math.floor(24 * scale),
         bodySize  = math.floor(14 * scale),
         cellTextSize = math.floor(12 * scale),
-        iconW = 56,
+        iconW = Config.sizes.iconSize,
     }
 end
 function Layout.recalculate()
@@ -185,36 +306,42 @@ function Layout.recalculate()
     end
     if ui.title then ui.title.TextSize = L.titleSize end
     if ui.icon then
-        local pos = ui.icon.Position
-        local x = math.clamp(pos.X.Offset, 0, L.vp.X - L.iconW)
-        local y = math.clamp(pos.Y.Offset, 0, L.vp.Y - L.iconW)
+        local p = ui.icon.Position
+        local x = math.clamp(p.X.Offset, 0, L.vp.X - L.iconW)
+        local y = math.clamp(p.Y.Offset, 0, L.vp.Y - L.iconW)
         ui.icon.Position = UDim2.new(0, x, 0, y)
     end
     if ui.radar then
         local rs = math.clamp(L.vp.X * 0.18, 140, 200)
         ui.radar.Size = UDim2.fromOffset(rs, rs)
-        ui.radar.Position = UDim2.new(1, -rs - 20, 1, -rs - 100)
+        ui.radar.Position = UDim2.new(1, -rs - 20, 1, -rs - 110)
     end
 end
 Synt4xErr0r.Layout = Layout
+Synt4xErr0r.ThemeEngine = ThemeEngine
 
--- ==================== CATEGORIES ====================
+-- ==================== 5. CATEGORIES (13 tabs) ====================
 local Categories = {
     { name = "Main",     icon = "🎯", funcs = {"Auto Role","Spectate","Camera Lock","Role Banner"} },
-    { name = "ESP",      icon = "👁", funcs = {"ESP","Murderer ESP","Sheriff ESP","Innocent ESP","Gun ESP","Knife ESP","Coin ESP","Name ESP","Sound ESP"} },
-    { name = "Player",   icon = "🏃", funcs = {"Fly","Noclip","Speed Hack","Jump Power","Infinite Jump","TP Murder","TP Sheriff","TP Lobby","TP Map","Click Teleport","Auto Reset Character"} },
+    { name = "ESP",      icon = "👁️", funcs = {"ESP","Murderer ESP","Sheriff ESP","Innocent ESP","Gun ESP","Knife ESP","Coin ESP","Name ESP","Sound ESP"} },
+    { name = "Player",   icon = "🏃‍♂️", funcs = {"Fly","Noclip","Speed Hack","Jump Power","Infinite Jump","TP Murder","TP Sheriff","TP Lobby","TP Map","Click Teleport","Auto Reset Character"} },
     { name = "Murderer", icon = "🔪", funcs = {"Kill All","Kill Aura","Kill Player","Sheriff Aimbot","Knife Silent Aim","Auto Fling Murderer","Fake Knife Throw","Break Gun","Predict Murderer"} },
-    { name = "Sheriff",  icon = "👮", funcs = {"Shoot Murder","Murderer Aimbot","Auto Shoot Murderer","Auto Get Gun","Sheriff Helper","Auto Parry"} },
+    { name = "Sheriff",  icon = "👮‍♂️", funcs = {"Shoot Murder","Murderer Aimbot","Auto Shoot Murderer","Auto Get Gun","Sheriff Helper","Auto Parry"} },
     { name = "Innocent", icon = "🛡️", funcs = {"Auto Grab Gun","Auto Pick Gun/Knife","Auto Shoot Murderer","Auto Parry","Auto Farm Coins","Auto Dodge","Auto Escape"} },
-    { name = "Visuals",  icon = "👁️", funcs = {"Fullbright","Round Timer","FPS/Ping","Radar","Kill Feed","Stat Tracker"} },
+    { name = "Visuals",  icon = "📊", funcs = {"Fullbright","Round Timer","FPS/Ping","Radar","Kill Feed","Stat Tracker"} },
     { name = "Farm",     icon = "💰", funcs = {"Auto Farm Coins","Coin/Candy","Auto Farm XP"} },
     { name = "Defense",  icon = "🛡️", funcs = {"Anti-Fling","Anti-AFK","Godmode","Second Chance","Anti-Kick"} },
     { name = "Emotes",   icon = "🎭", funcs = {"Sit Emote","Emotes"} },
-    { name = "Advanced", icon = "🆕", funcs = {"Weapon Spawner","Instant Win","Silent Aim","Auto Fling Murderer","Auto Reset Character","Break Gun","Server Hop","FPS Boost"} },
+    { name = "Advanced", icon = "⚡", funcs = {"Weapon Spawner","Instant Win","Silent Aim","Auto Fling Murderer","Auto Reset Character","Break Gun","Server Hop","FPS Boost"} },
     { name = "Settings", icon = "⚙️", funcs = {"Anti-AFK","Fullbright","Rejoin","Search","Chat Spam","Trade Helper","Server Info"} },
+    { name = "Customize",icon = "🎨", funcs = {
+        "Theme","Accent","Panel Opacity","Corner Radius","Neon Glow","Neon Thickness",
+        "Snowflakes","Snow Density","Snow Speed","Christmas Tree","Ornaments",
+        "Apple Emoji Style","UI Scale","Glass Effect"
+    }},
 }
 
--- ==================== UI ====================
+-- ==================== 6. UI ====================
 local UI = {}
 
 local function createLoadingScreen(parent)
@@ -227,11 +354,11 @@ local function createLoadingScreen(parent)
     frame.ZIndex = 1000
     frame.Parent = parent
 
-    local title = Theme.label(frame, "Synt4xErr0r", math.floor(40 * L.scale), C.neon, Enum.Font.GothamBold, 0.3)
+    local title = ThemeEngine.label(frame, "Synt4xErr0r", math.floor(40 * L.scale), "accent", Enum.Font.GothamBold, 0.3)
     title.Size = UDim2.new(1, 0, 0, 60)
     title.Position = UDim2.new(0, 0, 0.4, -30)
-    Theme.gradient(title, {C.neon, C.neonBright, C.lavender, C.neonBright, C.neon}, 20)
-    Theme.stroke(title, C.neon, 1.5, 0.5)
+    ThemeEngine.gradient(title, {C.accent, C.accentBright, C.lavender, C.accentBright, C.accent}, 20)
+    ThemeEngine.stroke(title, "accent", 1.5, 0.5, true)
 
     local barW = math.clamp(vp.X * 0.35, 220, 340)
     local barBg = Instance.new("Frame")
@@ -241,33 +368,32 @@ local function createLoadingScreen(parent)
     barBg.BackgroundColor3 = C.bgMid
     barBg.BorderSizePixel = 0
     barBg.Parent = frame
-    Theme.corner(barBg, 6); Theme.stroke(barBg, C.neon, 1.5)
+    ThemeEngine.corner(barBg, 6, false); ThemeEngine.stroke(barBg, "accent", 1.5)
 
     local barFill = Instance.new("Frame")
     barFill.Size = UDim2.new(0, 0, 1, 0)
-    barFill.BackgroundColor3 = C.neonBright
+    barFill.BackgroundColor3 = C.accentBright
     barFill.BorderSizePixel = 0
     barFill.Parent = barBg
-    Theme.corner(barFill, 6)
-    Theme.gradient(barFill, {C.neon, C.neonBright}, 0)
+    ThemeEngine.corner(barFill, 6, false)
+    ThemeEngine.gradient(barFill, {C.accent, C.accentBright}, 0)
 
     local flakes = {}
     for i = 1, 6 do
-        local s = Theme.label(frame, "❄", 18, Color3.fromRGB(255,255,255), Enum.Font.Gotham, 0)
+        local s = ThemeEngine.label(frame, "❄", 18, "frostWhite", Enum.Font.GothamBold, 0)
         s.Size = UDim2.fromOffset(24, 24); s.TextTransparency = 0.4
         table.insert(flakes, s)
     end
-    -- ёлка внизу
     for i = 1, 3 do
         local tri = Instance.new("Frame")
         tri.Size = UDim2.fromOffset(80 - i*14, 36)
         tri.Position = UDim2.new(0.5, 0, 0.85, i*20)
         tri.AnchorPoint = Vector2.new(0.5, 0.5)
-        tri.BackgroundColor3 = Color3.fromRGB(34, 197, 94)
+        tri.BackgroundColor3 = C.green
         tri.BackgroundTransparency = 0.5
         tri.BorderSizePixel = 0
         tri.Parent = frame
-        Theme.corner(tri, 4)
+        ThemeEngine.corner(tri, 4, false)
     end
 
     TweenService:Create(barFill, TweenInfo.new(2.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(1, 0, 1, 0)}):Play()
@@ -293,9 +419,7 @@ local function createLoadingScreen(parent)
         end
         local tw = TweenService:Create(frame, TweenInfo.new(0.4), {BackgroundTransparency = 1})
         tw:Play()
-        tw.Completed:Connect(function()
-            Utils.safeDestroy(frame)
-        end)
+        tw.Completed:Connect(function() Utils.safeDestroy(frame) end)
     end)
 end
 
@@ -303,24 +427,28 @@ local function createIcon(parent)
     local btn = Instance.new("TextButton")
     btn.Size = UDim2.fromOffset(Config.sizes.iconSize, Config.sizes.iconSize)
     btn.Position = UDim2.new(1, -76, 0, 80) -- СПРАВА
-    btn.BackgroundColor3 = Color3.fromRGB(0,0,0)
+    btn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
     btn.Text = ""
     btn.AutoButtonColor = false
     btn.ZIndex = 100
     btn.Parent = parent
-    Theme.corner(btn, Config.sizes.iconSize / 2)
+    ThemeEngine.corner(btn, Config.sizes.iconSize / 2, false)
 
-    local stroke = Theme.stroke(btn, Color3.fromRGB(255,255,255), 2, 0.2)
-    local letter = Theme.label(btn, "S", 28, Color3.fromRGB(255,255,255), Enum.Font.GothamBold, 1)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(255, 255, 255)
+    stroke.Thickness = 2
+    stroke.Transparency = 0.2
+    stroke.Parent = btn
+
+    local letter = ThemeEngine.label(btn, "S", 28, "frostWhite", Enum.Font.GothamBold, 1)
+    letter.TextColor3 = Color3.fromRGB(255, 255, 255)
     letter.Size = UDim2.fromScale(1, 1)
 
-    -- пульсация
     RunService.RenderStepped:Connect(function()
         local t = tick()
         stroke.Transparency = 0.2 + math.sin(t * 2) * 0.2
     end)
 
-    -- перетаскивание + клик
     local dragging, dragStart, startPos
     btn.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -331,1569 +459,5 @@ local function createIcon(parent)
                 if input.UserInputState == Enum.UserInputState.End and dragging then
                     dragging = false
                     if (input.Position - dragStart).Magnitude < 5 then
-                        if State.ui.panel then State.ui.panel.Visible = not State.ui.panel.Visible end
-                    end
-                end
-            end)
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
-            local delta = input.Position - dragStart
-            local vp = Camera.ViewportSize
-            local newX = math.clamp(startPos.X.Offset + delta.X, 0, vp.X - Config.sizes.iconSize)
-            local newY = math.clamp(startPos.Y.Offset + delta.Y, 0, vp.Y - Config.sizes.iconSize)
-            btn.Position = UDim2.new(0, newX, 0, newY)
-        end
-    end)
-    State.ui.icon = btn
-end
-
-local function createTitle(parent)
-    local L = Layout.calc()
-    local lbl = Theme.label(parent, "Synt4xErr0r", L.titleSize, C.neon, Enum.Font.GothamBold, 0.5)
-    lbl.Position = UDim2.new(0, 16, 0, 12)
-    lbl.Size = UDim2.new(0, 200, 0, 30)
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.ZIndex = 90
-    local grad = Theme.gradient(lbl, {C.neon, C.neonBright, C.lavender, C.neonBright, C.neon}, 20)
-    local stroke = Theme.stroke(lbl, C.neon, 1.5, 0.4)
-
-    local snow = Theme.label(parent, "❄", 18, Color3.fromRGB(255,255,255), Enum.Font.Gotham, 0.3)
-    snow.Size = UDim2.fromOffset(24, 24)
-    snow.Position = UDim2.new(0, 16 + 150, 0, 14)
-    snow.ZIndex = 91
-
-    RunService.RenderStepped:Connect(function()
-        local t = tick()
-        grad.Offset = Vector2.new(math.sin(t * 1.5) * 0.5, 0)
-        stroke.Transparency = 0.4 + math.sin(t * 2) * 0.15
-        snow.Rotation = (t * 30) % 360
-    end)
-    State.ui.title = lbl
-    State.ui.titleSnow = snow
-end
-
-local function createDecor(parent)
-    local vp = Camera.ViewportSize
-    local layer = Instance.new("Frame")
-    layer.Size = UDim2.fromScale(1, 1)
-    layer.BackgroundTransparency = 1
-    layer.ZIndex = 5
-    layer.Parent = parent
-
-    local flakes = {}
-    for i = 1, Config.snowMax do
-        local f = Theme.label(layer, "❄", math.random(14, 26), Color3.fromRGB(255,255,255), Enum.Font.Gotham, 0)
-        f.Size = UDim2.fromOffset(24, 24)
-        f.TextTransparency = math.random(20, 50) / 100
-        local pos = Vector2.new(math.random(0, vp.X), math.random(-vp.Y, 0))
-        table.insert(flakes, {
-            label = f, pos = pos, speed = math.random(20, 80),
-            amp = math.random(10, 30), phase = math.random() * math.pi * 2,
-            rot = math.random(-90, 90),
-        })
-    end
-    State.ui.snowflakes = flakes
-
-    -- ёлка
-    local tree = Instance.new("Frame")
-    tree.Size = UDim2.fromOffset(120, 160)
-    tree.Position = UDim2.new(0, 20, 1, -180)
-    tree.BackgroundTransparency = 1
-    tree.ZIndex = 1
-    tree.Parent = parent
-    for i = 1, 3 do
-        local tri = Instance.new("Frame")
-        tri.Size = UDim2.fromOffset(100 - i*15, 50)
-        tri.Position = UDim2.new(0.5, 0, 0, (i-1)*45)
-        tri.AnchorPoint = Vector2.new(0.5, 0)
-        tri.BackgroundColor3 = Color3.fromRGB(34, 197, 94)
-        tri.BackgroundTransparency = 0.5
-        tri.BorderSizePixel = 0
-        tri.Parent = tree
-        Theme.corner(tri, 4)
-    end
-    local star = Theme.label(tree, "⭐", 22, C.gold, Enum.Font.Gotham, 0)
-    star.Size = UDim2.fromOffset(24, 24)
-    star.Position = UDim2.new(0.5, 0, 0, -12)
-    star.AnchorPoint = Vector2.new(0.5, 0.5)
-    State.ui.tree = tree
-
-    local orns = {}
-    for i = 1, Config.ornamentsMax do
-        local o = Instance.new("Frame")
-        local d = math.random(20, 50)
-        o.Size = UDim2.fromOffset(d, d)
-        o.Position = UDim2.new(math.random(), 0, math.random(), 0)
-        o.BackgroundColor3 = ({C.gold, C.red, C.blue, C.neon})[math.random(1,4)]
-        o.BackgroundTransparency = 0.3
-        o.ZIndex = 1
-        o.Parent = parent
-        Theme.corner(o, d/2)
-        local shine = Instance.new("Frame")
-        shine.Size = UDim2.fromScale(0.3, 0.3)
-        shine.Position = UDim2.new(0.1, 0, 0.1, 0)
-        shine.BackgroundColor3 = Color3.fromRGB(255,255,255)
-        shine.BackgroundTransparency = 0.7
-        shine.BorderSizePixel = 0
-        shine.Parent = o
-        Theme.corner(shine, d/2)
-        table.insert(orns, { frame = o, phase = math.random() * 6 })
-    end
-    State.ui.ornaments = orns
-end
-
-local function buildFuncButton(parent, funcName, y, L)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, -12, 0, Config.sizes.buttonHeight)
-    btn.Position = UDim2.new(0, 6, 0, y)
-    btn.BackgroundColor3 = C.bgMid
-    btn.Text = "  " .. funcName
-    btn.TextColor3 = Color3.fromRGB(255,255,255)
-    btn.Font = Enum.Font.GothamMedium
-    btn.TextSize = L.bodySize
-    btn.TextXAlignment = Enum.TextXAlignment.Left
-    btn.AutoButtonColor = false
-    btn.Parent = parent
-    Theme.corner(btn, 6)
-    local stroke = Theme.stroke(btn, C.neon, 1)
-
-    local tog = Instance.new("Frame")
-    tog.Size = UDim2.fromOffset(36, 18)
-    tog.Position = UDim2.new(1, -42, 0.5, 0)
-    tog.AnchorPoint = Vector2.new(0, 0.5)
-    tog.BackgroundColor3 = C.bgDark
-    tog.BorderSizePixel = 0
-    tog.Parent = btn
-    Theme.corner(tog, 9)
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.fromOffset(14, 14)
-    knob.Position = UDim2.new(0, 2, 0.5, 0)
-    knob.AnchorPoint = Vector2.new(0, 0.5)
-    knob.BackgroundColor3 = Color3.fromRGB(150,150,150)
-    knob.BorderSizePixel = 0
-    knob.Parent = tog
-    Theme.corner(knob, 7)
-
-    local function applyState()
-        if State.functions[funcName] then
-            tog.BackgroundColor3 = C.neonBright
-            knob.Position = UDim2.new(1, -16, 0.5, 0)
-            knob.BackgroundColor3 = Color3.fromRGB(255,255,255)
-            stroke.Color = C.neonBright
-        else
-            tog.BackgroundColor3 = C.bgDark
-            knob.Position = UDim2.new(0, 2, 0.5, 0)
-            knob.BackgroundColor3 = Color3.fromRGB(150,150,150)
-            stroke.Color = C.neon
-        end
-    end
-    applyState()
-
-    btn.MouseButton1Click:Connect(function()
-        Utils.pcallW(function()
-            local newState = Synt4xErr0r.ToggleFeature(funcName)
-            if newState ~= nil then
-                State.functions[funcName] = newState
-                applyState()
-            end
-        end)
-    end)
-    return btn
-end
-
-local function createPanel(parent)
-    local L = Layout.calc()
-    local panel = Instance.new("Frame")
-    panel.Size = UDim2.fromOffset(L.panelW, L.panelH)
-    panel.AnchorPoint = Vector2.new(0.5, 0.5)
-    panel.Position = UDim2.fromScale(0.5, 0.5)
-    panel.BackgroundColor3 = C.bgMid
-    panel.BackgroundTransparency = 0.15
-    panel.ZIndex = 50
-    panel.Visible = false
-    panel.Parent = parent
-    Theme.corner(panel, 10)
-    local panelStroke = Theme.stroke(panel, C.neon, 1.5)
-    Theme.gradient(panel, {C.bgDark, C.bgMid, C.bgDark}, 90)
-    State.ui.panel = panel
-    State.ui.panelStroke = panelStroke
-
-    -- шапка
-    local header = Instance.new("Frame")
-    header.Size = UDim2.new(1, 0, 0, 56)
-    header.BackgroundTransparency = 1
-    header.Parent = panel
-    header.Active = true
-
-    local htitle = Theme.label(header, "Synt4xErr0r", math.floor(20 * L.scale), C.neon, Enum.Font.GothamBold, 0.5)
-    htitle.Position = UDim2.new(0, 12, 0, 8)
-    htitle.Size = UDim2.new(0, 200, 0, 30)
-    htitle.TextXAlignment = Enum.TextXAlignment.Left
-
-    local closeBtn = Instance.new("TextButton")
-    closeBtn.Size = UDim2.fromOffset(36, 36)
-    closeBtn.Position = UDim2.new(1, -44, 0, 10)
-    closeBtn.BackgroundColor3 = C.bgMid
-    closeBtn.Text = "−"
-    closeBtn.TextColor3 = C.neon
-    closeBtn.Font = Enum.Font.GothamBold
-    closeBtn.TextSize = 24
-    closeBtn.AutoButtonColor = false
-    closeBtn.Parent = header
-    Theme.corner(closeBtn, 8)
-    Theme.stroke(closeBtn, C.neon, 1.5)
-    closeBtn.MouseButton1Click:Connect(function()
-        panel.Visible = false
-    end)
-
-    for i = 1, 20 do
-        local dot = Instance.new("Frame")
-        dot.Size = UDim2.fromOffset(4, 4)
-        dot.Position = UDim2.new(0, 12 + i*16, 0, 46)
-        dot.BackgroundColor3 = ({C.red, C.gold, C.blue, C.neon})[i % 4 + 1]
-        dot.BackgroundTransparency = 0.2
-        dot.BorderSizePixel = 0
-        dot.Parent = header
-        Theme.corner(dot, 2)
-    end
-
-    -- ячейки
-    local cells = Instance.new("ScrollingFrame")
-    cells.Size = UDim2.new(0, L.cellW, 1, -56)
-    cells.Position = UDim2.new(0, 0, 0, 56)
-    cells.BackgroundTransparency = 1
-    cells.BorderSizePixel = 0
-    cells.ScrollBarThickness = 3
-    cells.ScrollBarImageColor3 = C.neon
-    cells.CanvasSize = UDim2.new(0, 0, 0, #Categories * 46 + 8)
-    cells.Parent = panel
-    State.ui.panelCells = cells
-
-    -- функции
-    local funcs = Instance.new("ScrollingFrame")
-    funcs.Size = UDim2.new(1, -L.cellW, 1, -56)
-    funcs.Position = UDim2.new(0, L.cellW, 0, 56)
-    funcs.BackgroundTransparency = 1
-    funcs.BorderSizePixel = 0
-    funcs.ScrollBarThickness = 3
-    funcs.ScrollBarImageColor3 = C.neon
-    funcs.CanvasSize = UDim2.new(0, 0, 0, 0)
-    funcs.Parent = panel
-    State.ui.panelFuncs = funcs
-
-    -- перетаскивание панели
-    local dragging, dragStart, startPos
-    header.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = true
-            State.ui.panelDragged = true
-            dragStart = input.Position
-            startPos = panel.Position
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
-            local delta = input.Position - dragStart
-            local vp = Camera.ViewportSize
-            local newX = math.clamp(startPos.X.Scale + delta.X / vp.X, 0, 1)
-            local newY = math.clamp(startPos.Y.Scale + delta.Y / vp.Y, 0, 1)
-            panel.Position = UDim2.new(newX, 0, newY, 0)
-        end
-    end)
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.Touch then dragging = false end
-    end)
-
-    -- заполнить ячейки
-    for i, cat in ipairs(Categories) do
-        local btn = Instance.new("TextButton")
-        btn.Size = UDim2.new(1, -4, 0, Config.sizes.cellHeight)
-        btn.Position = UDim2.new(0, 2, 0, (i-1)*46 + 4)
-        btn.BackgroundColor3 = C.bgMid
-        btn.Text = cat.icon .. " " .. cat.name:sub(1, 10)
-        btn.TextColor3 = Color3.fromRGB(255,255,255)
-        btn.Font = Enum.Font.GothamMedium
-        btn.TextSize = L.cellTextSize
-        btn.AutoButtonColor = false
-        btn.Parent = cells
-        Theme.corner(btn, 6)
-        local stroke = Theme.stroke(btn, C.neon, 1)
-
-        btn.MouseButton1Click:Connect(function()
-            Utils.pcallW(function()
-                for _, c in ipairs(cells:GetChildren()) do
-                    if c:IsA("TextButton") then
-                        local s = c:FindFirstChildOfClass("UIStroke")
-                        if s then s.Color = C.neon; s.Thickness = 1 end
-                        local indicator = c:FindFirstChild("__indicator")
-                        if indicator then indicator:Destroy() end
-                    end
-                end
-                stroke.Color = C.neonBright
-                stroke.Thickness = 2
-                local ind = Instance.new("Frame")
-                ind.Name = "__indicator"
-                ind.Size = UDim2.new(0, 3, 1, 0)
-                ind.Position = UDim2.new(0, 0, 0, 0)
-                ind.BackgroundColor3 = C.neonBright
-                ind.BorderSizePixel = 0
-                ind.ZIndex = 5
-                ind.Parent = btn
-
-                for _, f in ipairs(funcs:GetChildren()) do f:Destroy() end
-                local y = 4
-                for _, fname in ipairs(cat.funcs) do
-                    buildFuncButton(funcs, fname, y, L)
-                    y = y + Config.sizes.buttonHeight + 4
-                end
-                funcs.CanvasSize = UDim2.new(0, 0, 0, y + 8)
-            end)
-        end)
-    end
-
-    -- активировать первую
-    task.defer(function()
-        local first = cells:FindFirstChildOfClass("TextButton")
-        if first then first:Fire("MouseButton1Click") end
-    end)
-end
-
-local function createRadar(parent)
-    local vp = Camera.ViewportSize
-    local rs = math.clamp(vp.X * 0.18, 140, 200)
-    local radar = Instance.new("Frame")
-    radar.Size = UDim2.fromOffset(rs, rs)
-    radar.Position = UDim2.new(1, -rs - 20, 1, -rs - 100)
-    radar.BackgroundColor3 = C.bgDark
-    radar.BackgroundTransparency = 0.35
-    radar.BorderSizePixel = 0
-    radar.Visible = false
-    radar.Parent = parent
-    Theme.corner(radar, 8)
-    Theme.stroke(radar, C.neon, 1.5)
-    State.ui.radar = radar
-end
-
-local function createNotifications(parent)
-    local pool = {}
-    for i = 1, 3 do
-        local f = Instance.new("Frame")
-        f.Size = UDim2.fromOffset(260, 40)
-        f.Position = UDim2.new(1, -280, 0, -50)
-        f.BackgroundColor3 = C.bgMid
-        f.BackgroundTransparency = 0.2
-        f.Visible = false
-        f.ZIndex = 200
-        f.Parent = parent
-        Theme.corner(f, 6)
-        local lbl = Theme.label(f, "", 13, Color3.fromRGB(255,255,255), Enum.Font.Gotham, 0)
-        lbl.Size = UDim2.new(1, -10, 1, 0)
-        lbl.Position = UDim2.new(0, 5, 0, 0)
-        lbl.TextXAlignment = Enum.TextXAlignment.Left
-        table.insert(pool, { frame = f, label = lbl })
-    end
-    State.ui.notifyPool = pool
-    State.ui.notify = function(msg, kind)
-        local item = pool[1]
-        table.remove(pool, 1); table.insert(pool, item)
-        item.label.Text = msg
-        item.frame.BackgroundColor3 = kind == "error" and C.red or (kind == "success" and C.green or C.blue)
-        item.frame.Visible = true
-        item.frame.Position = UDim2.new(1, -280, 0, 80)
-        TweenService:Create(item.frame, TweenInfo.new(0.25), {Position = UDim2.new(1, -280, 0, 20)}):Play()
-        task.delay(3, function()
-            TweenService:Create(item.frame, TweenInfo.new(0.25), {Position = UDim2.new(1, -280, 0, -50)}):Play()
-            task.wait(0.3)
-            item.frame.Visible = false
-        end)
-    end
-end
-
-function UI.init()
-    local sg = Instance.new("ScreenGui")
-    sg.Name = "Synt4xErr0r"
-    sg.ResetOnSpawn = false
-    sg.IgnoreGuiInset = true
-    sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    sg.Parent = CoreGui
-    State.ui.screenGui = sg
-
-    createLoadingScreen(sg)
-    createIcon(sg)
-    createTitle(sg)
-    createDecor(sg)
-    createPanel(sg)
-    createRadar(sg)
-    createNotifications(sg)
-
-    task.delay(3.4, function()
-        if State.ui.panel then State.ui.panel.Visible = true end
-        Layout.recalculate()
-    end)
-
-    Camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-        Layout.recalculate()
-    end)
-end
-Synt4xErr0r.UI = UI
-
--- ==================== FEATURES ====================
-local Features = {}
-local function roleColor(p)
-    if p == State.round.murderer then return C.red end
-    if p == State.round.sheriff  then return C.blue end
-    return C.green
-end
-local function setHL(player, color, fillT, outlineT, key)
-    local char = player.Character
-    if not char then return end
-    key = key or tostring(player)
-    local existing = State.highlights[key]
-    if existing then Utils.pcallW(function() existing:Destroy() end) end
-    local h = Instance.new("Highlight")
-    h.Parent = char
-    h.FillColor = color
-    h.OutlineColor = color
-    h.FillTransparency = fillT or 0.6
-    h.OutlineTransparency = outlineT or 0.1
-    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-    State.highlights[key] = h
-end
-local function clearHL(key)
-    if State.highlights[key] then
-        Utils.pcallW(function() State.highlights[key]:Destroy() end)
-        State.highlights[key] = nil
-    end
-end
-local function clearAllHL()
-    for k, h in pairs(State.highlights) do
-        Utils.pcallW(function() h:Destroy() end)
-    end
-    State.highlights = {}
-end
-
-local function refreshRound()
-    local murderer, sheriff = nil, nil
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p.Character then
-            if p.Character:FindFirstChild("Knife") then murderer = p end
-            if p.Character:FindFirstChild("Gun") or p.Character:FindFirstChild("Revolver") then sheriff = p end
-        end
-    end
-    State.round.murderer = murderer
-    State.round.sheriff  = sheriff
-    local char = Utils.getChar()
-    State.round.active = murderer ~= nil and char ~= nil
-    if char then
-        if char:FindFirstChild("Knife") then State.round.role = "Murderer"
-        elseif char:FindFirstChild("Gun") or char:FindFirstChild("Revolver") then State.round.role = "Sheriff"
-        else State.round.role = "Innocent" end
-    else
-        State.round.role = nil
-    end
-end
-
-task.spawn(function()
-    while task.wait(Config.roundCheckRate) do
-        Utils.pcallW(refreshRound)
-    end
-end)
-
--- MAIN
-Features["Auto Role"] = {
-    Enable = function()
-        Utils.addConn("autoRole", RunService.Heartbeat:Connect(function()
-            Utils.pcallW(function()
-                if State.round.role then
-                    -- оставляем эвристику: просто сохраняем
-                end
-            end)
-        end))
-    end,
-    Disable = function() Utils.removeConn("autoRole"); State.round.role = nil end,
-}
-Features["Spectate"] = {
-    Enable = function()
-        local target
-        for _, p in ipairs(Players:GetPlayers()) do if p ~= LP and p.Character then target = p; break end end
-        if not target then Utils.notify("No target", "error"); return end
-        local hum = target.Character:FindFirstChildOfClass("Humanoid")
-        if hum then
-            State.spectateOrig = Camera.CameraSubject
-            Camera.CameraSubject = hum
-            Camera.CameraType = Enum.CameraType.Custom
-        end
-        State.spectateTarget = target
-    end,
-    Disable = function()
-        if State.spectateOrig then Camera.CameraSubject = State.spectateOrig end
-        State.spectateTarget = nil
-    end,
-}
-Features["Camera Lock"] = {
-    Enable = function()
-        Utils.addConn("cameraLock", RunService.Heartbeat:Connect(function()
-            local m = State.round.murderer
-            if m and m.Character and m.Character:FindFirstChild("HumanoidRootPart") then
-                Utils.pcallW(function()
-                    Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, m.Character.HumanoidRootPart.Position)
-                end)
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("cameraLock") end,
-}
-Features["Role Banner"] = {
-    Enable = function()
-        Utils.addConn("roleBanner", RunService.Heartbeat:Connect(function()
-            Utils.pcallW(function()
-                local m = State.round.murderer; local s = State.round.sheriff
-                if State.ui.roleBanner then
-                    State.ui.roleBanner.Text = string.format("%s murder | %s sheriff", m and m.Name or "?", s and s.Name or "?")
-                end
-            end)
-        end))
-    end,
-    Disable = function() Utils.removeConn("roleBanner") end,
-}
-
--- ESP
-Features["ESP"] = {
-    Enable = function()
-        Utils.addConn("esp", RunService.Heartbeat:Connect(function()
-            if not State.round.active then clearAllHL(); return end
-            for _, p in ipairs(Players:GetPlayers()) do
-                if p ~= LP and p.Character then setHL(p, roleColor(p), 0.6, 0.1, "esp_"..p.Name) end
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("esp"); clearAllHL() end,
-}
-Features["Murderer ESP"] = {
-    Enable = function()
-        Utils.addConn("espM", RunService.Heartbeat:Connect(function()
-            local m = State.round.murderer
-            if m and m.Character then setHL(m, C.red, 0.6, 0.1, "espM_"..m.Name) end
-        end))
-    end,
-    Disable = function()
-        Utils.removeConn("espM")
-        for k in pairs(State.highlights) do if k:sub(1,5) == "espM_" then clearHL(k) end end
-    end,
-}
-Features["Sheriff ESP"] = {
-    Enable = function()
-        Utils.addConn("espS", RunService.Heartbeat:Connect(function()
-            local s = State.round.sheriff
-            if s and s.Character then setHL(s, C.blue, 0.6, 0.1, "espS_"..s.Name) end
-        end))
-    end,
-    Disable = function()
-        Utils.removeConn("espS")
-        for k in pairs(State.highlights) do if k:sub(1,5) == "espS_" then clearHL(k) end end
-    end,
-}
-Features["Innocent ESP"] = {
-    Enable = function()
-        Utils.addConn("espI", RunService.Heartbeat:Connect(function()
-            if not State.round.active then return end
-            for _, p in ipairs(Players:GetPlayers()) do
-                if p ~= LP and p.Character and p ~= State.round.murderer and p ~= State.round.sheriff then
-                    setHL(p, C.green, 0.6, 0.1, "espI_"..p.Name)
-                end
-            end
-        end))
-    end,
-    Disable = function()
-        Utils.removeConn("espI")
-        for k in pairs(State.highlights) do if k:sub(1,5) == "espI_" then clearHL(k) end end
-    end,
-}
-Features["Gun ESP"] = {
-    Enable = function()
-        Utils.addConn("espGun", RunService.Heartbeat:Connect(function()
-            Utils.pcallW(function()
-                for _, obj in ipairs(workspace:GetDescendants()) do
-                    if obj:IsA("Tool") and (obj.Name:find("Gun") or obj.Name:find("Revolver")) then
-                        local inChar = false
-                        for _, p in ipairs(Players:GetPlayers()) do
-                            if p.Character and obj:IsDescendantOf(p.Character) then inChar = true; break end
-                        end
-                        if not inChar and not obj:FindFirstChild("__espHL") then
-                            local h = Instance.new("Highlight"); h.Name = "__espHL"; h.Parent = obj
-                            h.FillColor = Color3.fromRGB(255,165,0); h.OutlineColor = Color3.fromRGB(255,165,0)
-                            h.FillTransparency = 0.7; h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                        end
-                    end
-                end
-            end)
-        end))
-    end,
-    Disable = function()
-        Utils.removeConn("espGun")
-        for _, obj in ipairs(workspace:GetDescendants()) do
-            if obj.Name == "__espHL" then Utils.safeDestroy(obj) end
-        end
-    end,
-}
-Features["Knife ESP"] = {
-    Enable = function()
-        Utils.addConn("espKnife", RunService.Heartbeat:Connect(function()
-            Utils.pcallW(function()
-                for _, obj in ipairs(workspace:GetDescendants()) do
-                    if obj:IsA("Tool") and obj.Name == "Knife" then
-                        local inChar = false
-                        for _, p in ipairs(Players:GetPlayers()) do
-                            if p.Character and obj:IsDescendantOf(p.Character) then inChar = true; break end
-                        end
-                        if not inChar and not obj:FindFirstChild("__espHL") then
-                            local h = Instance.new("Highlight"); h.Name = "__espHL"; h.Parent = obj
-                            h.FillColor = Color3.fromRGB(255,0,0); h.OutlineColor = Color3.fromRGB(255,0,0)
-                            h.FillTransparency = 0.7; h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                        end
-                    end
-                end
-            end)
-        end))
-    end,
-    Disable = function()
-        Utils.removeConn("espKnife")
-        for _, obj in ipairs(workspace:GetDescendants()) do
-            if obj.Name == "__espHL" then Utils.safeDestroy(obj) end
-        end
-    end,
-}
-Features["Coin ESP"] = {
-    Enable = function()
-        Utils.addConn("espCoin", RunService.Heartbeat:Connect(function()
-            Utils.pcallW(function()
-                for _, obj in ipairs(workspace:GetDescendants()) do
-                    if obj:IsA("BasePart") and obj.Name:find("Coin") and not obj:FindFirstChild("__espHL") then
-                        local h = Instance.new("Highlight"); h.Name = "__espHL"; h.Parent = obj
-                        h.FillColor = C.gold; h.OutlineColor = C.gold
-                        h.FillTransparency = 0.7; h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                    end
-                end
-            end)
-        end))
-    end,
-    Disable = function()
-        Utils.removeConn("espCoin")
-        for _, obj in ipairs(workspace:GetDescendants()) do
-            if obj.Name == "__espHL" then Utils.safeDestroy(obj) end
-        end
-    end,
-}
-Features["Name ESP"] = {
-    Enable = function()
-        Utils.addConn("nameESP", RunService.Heartbeat:Connect(function()
-            Utils.pcallW(function()
-                for _, p in ipairs(Players:GetPlayers()) do
-                    if p ~= LP and p.Character then
-                        local head = p.Character:FindFirstChild("Head")
-                        if head and not head:FindFirstChild("__nameEsp") then
-                            local bg = Instance.new("BillboardGui"); bg.Name = "__nameEsp"; bg.Parent = head
-                            bg.AlwaysOnTop = true; bg.Size = UDim2.new(0,200,0,50); bg.StudsOffset = Vector3.new(0,3,0)
-                            local lbl = Instance.new("TextLabel"); lbl.Parent = bg
-                            lbl.Size = UDim2.fromScale(1,1); lbl.BackgroundTransparency = 1
-                            lbl.Text = p.Name; lbl.TextColor3 = C.gold; lbl.TextStrokeTransparency = 0.5
-                            lbl.TextScaled = true; lbl.Font = Enum.Font.GothamBold
-                        end
-                    end
-                end
-            end)
-        end))
-    end,
-    Disable = function()
-        Utils.removeConn("nameESP")
-        for _, obj in ipairs(workspace:GetDescendants()) do
-            if obj.Name == "__nameESP" then Utils.safeDestroy(obj) end
-        end
-    end,
-}
-Features["Sound ESP"] = {
-    Enable = function()
-        Utils.addConn("soundESP", RunService.Heartbeat:Connect(function()
-            local m = State.round.murderer
-            local root = Utils.getRoot()
-            if not m or not m.Character or not root then return end
-            local mRoot = m.Character:FindFirstChild("HumanoidRootPart")
-            if not mRoot then return end
-            local dist = (root.Position - mRoot.Position).Magnitude
-            if dist < 30 and os.clock() - (State.lastBeep or 0) > 1 then
-                State.lastBeep = os.clock()
-                Utils.pcallW(function()
-                    local s = Instance.new("Sound")
-                    s.SoundId = "rbxassetid://9069588282"
-                    s.Volume = 0.3 + (1 - dist/30) * 0.7
-                    s.PlaybackSpeed = 1 + (1 - dist/30) * 2
-                    s.Parent = SoundService
-                    s:Play()
-                    task.delay(0.5, function() Utils.safeDestroy(s) end)
-                end)
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("soundESP") end,
-}
-
--- PLAYER
-Features["Fly"] = {
-    Enable = function()
-        local char = Utils.getChar(); local hum = Utils.getHum(); local root = Utils.getRoot()
-        if not hum or not root then return end
-        State.flySpeed = 60
-        local bv = Instance.new("BodyVelocity", root)
-        bv.MaxForce = Vector3.new(1e5,1e5,1e5); bv.Velocity = Vector3.zero
-        local bg = Instance.new("BodyGyro", root)
-        bg.MaxTorque = Vector3.new(1e4,1e4,1e4); bg.P = 500
-        State.flyBV = bv; State.flyBG = bg
-        hum.PlatformStand = true
-        Utils.addConn("fly", RunService.RenderStepped:Connect(function()
-            local dir = Vector3.zero
-            if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir = dir + Camera.CFrame.LookVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir = dir - Camera.CFrame.LookVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir = dir - Camera.CFrame.RightVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir = dir + Camera.CFrame.RightVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0,1,0) end
-            if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0,1,0) end
-            if State.flyBV then State.flyBV.Velocity = dir * State.flySpeed end
-        end))
-    end,
-    Disable = function()
-        Utils.removeConn("fly")
-        if State.flyBV then Utils.safeDestroy(State.flyBV); State.flyBV = nil end
-        if State.flyBG then Utils.safeDestroy(State.flyBG); State.flyBG = nil end
-        local hum = Utils.getHum(); if hum then Utils.pcallW(function() hum.PlatformStand = false end) end
-    end,
-}
-Features["Noclip"] = {
-    Enable = function()
-        Utils.addConn("noclip", RunService.Heartbeat:Connect(function()
-            local char = Utils.getChar(); if not char then return end
-            for _, p in ipairs(char:GetDescendants()) do
-                if p:IsA("BasePart") then Utils.pcallW(function() p.CanCollide = false end) end
-            end
-        end))
-    end,
-    Disable = function()
-        Utils.removeConn("noclip")
-        local char = Utils.getChar(); if not char then return end
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") then Utils.pcallW(function() p.CanCollide = true end) end
-        end
-    end,
-}
-Features["Speed Hack"] = {
-    Enable = function()
-        Utils.addConn("speed", RunService.Heartbeat:Connect(function()
-            local hum = Utils.getHum(); if hum then Utils.pcallW(function() hum.WalkSpeed = 40 end) end
-        end))
-    end,
-    Disable = function()
-        Utils.removeConn("speed")
-        local hum = Utils.getHum(); if hum then Utils.pcallW(function() hum.WalkSpeed = 16 end) end
-    end,
-}
-Features["Jump Power"] = {
-    Enable = function()
-        Utils.addConn("jump", RunService.Heartbeat:Connect(function()
-            local hum = Utils.getHum()
-            if hum then Utils.pcallW(function() hum.UseJumpPower = true; hum.JumpPower = 100 end) end
-        end))
-    end,
-    Disable = function()
-        Utils.removeConn("jump")
-        local hum = Utils.getHum(); if hum then Utils.pcallW(function() hum.UseJumpPower = false; hum.JumpPower = 50 end) end
-    end,
-}
-Features["Infinite Jump"] = {
-    Enable = function()
-        Utils.addConn("infJump", UserInputService.JumpRequest:Connect(function()
-            local hum = Utils.getHum(); if hum then Utils.pcallW(function() hum.Jump = true end) end
-        end))
-    end,
-    Disable = function() Utils.removeConn("infJump") end,
-}
-Features["TP Murder"] = {
-    Enable = function()
-        local m = State.round.murderer; local root = Utils.getRoot()
-        if not State.round.active then Utils.notify("Not in round", "error"); return end
-        if not m or not m.Character or not root then Utils.notify("Murderer not found", "error"); return end
-        local mRoot = m.Character:FindFirstChild("HumanoidRootPart")
-        if mRoot then Utils.pcallW(function() root.CFrame = mRoot.CFrame * CFrame.new(0,0,3) end) end
-    end,
-    Disable = function() end,
-}
-Features["TP Sheriff"] = {
-    Enable = function()
-        local s = State.round.sheriff; local root = Utils.getRoot()
-        if not s or not s.Character or not root then Utils.notify("Sheriff not found", "error"); return end
-        if s == LP then Utils.notify("You are Sheriff", "info"); return end
-        local sRoot = s.Character:FindFirstChild("HumanoidRootPart")
-        if sRoot then Utils.pcallW(function() root.CFrame = sRoot.CFrame * CFrame.new(0,0,3) end) end
-    end,
-    Disable = function() end,
-}
-Features["TP Lobby"] = {
-    Enable = function()
-        if State.round.active then Utils.notify("Round in progress", "error"); return end
-        local sp = workspace:FindFirstChildOfClass("SpawnLocation")
-        local root = Utils.getRoot()
-        if sp and root then Utils.pcallW(function() root.CFrame = sp.CFrame + Vector3.new(0,5,0) end) end
-    end,
-    Disable = function() end,
-}
-Features["TP Map"] = {
-    Enable = function()
-        if not State.round.active then Utils.notify("Not in round", "error"); return end
-        local root = Utils.getRoot(); if not root then return end
-        local center = Vector3.new(0,50,0)
-        for _, obj in ipairs(workspace:GetDescendants()) do
-            if obj:IsA("BasePart") then center = obj.Position; break end
-        end
-        Utils.pcallW(function() root.CFrame = CFrame.new(center + Vector3.new(0,10,0)) end)
-    end,
-    Disable = function() end,
-}
-Features["Click Teleport"] = {
-    Enable = function()
-        Utils.addConn("clickTP", UserInputService.InputBegan:Connect(function(input, gpe)
-            if gpe or input.UserInputType ~= Enum.UserInputType.Touch then return end
-            local gui = UserInputService:GetGuiObjectsAtPosition(input.Position.X, input.Position.Y)
-            if #gui > 0 then return end
-            local ray = Camera:ViewportPointToRay(input.Position.X, input.Position.Y)
-            local hit = Utils.raycast(ray.Origin, ray.Direction * 1000)
-            if hit and hit.Position.Y > -50 then
-                local root = Utils.getRoot()
-                if root then Utils.pcallW(function() root.CFrame = CFrame.new(hit.Position + Vector3.new(0,3,0)) end) end
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("clickTP") end,
-}
-Features["Auto Reset Character"] = {
-    Enable = function()
-        local char = Utils.getChar()
-        if char then Utils.pcallW(function() char:BreakJoints() end) end
-    end,
-    Disable = function() end,
-}
-
--- MURDERER
-Features["Kill All"] = {
-    Enable = function()
-        if State.round.role ~= "Murderer" then Utils.notify("You are not Murderer", "error"); return end
-        task.spawn(function()
-            for _, p in ipairs(Players:GetPlayers()) do
-                if p ~= LP and p.Character then
-                    local hum = p.Character:FindFirstChildOfClass("Humanoid")
-                    if hum and hum.Health > 0 then
-                        Utils.pcallW(function() p.Character:BreakJoints() end)
-                        task.wait(0.05)
-                    end
-                end
-            end
-        end)
-    end,
-    Disable = function() end,
-}
-Features["Kill Aura"] = {
-    Enable = function()
-        Utils.addConn("killAura", RunService.Heartbeat:Connect(function()
-            if State.round.role ~= "Murderer" then return end
-            local root = Utils.getRoot(); if not root then return end
-            for _, p in ipairs(Players:GetPlayers()) do
-                if p ~= LP and p.Character then
-                    local pRoot = p.Character:FindFirstChild("HumanoidRootPart")
-                    if pRoot and (pRoot.Position - root.Position).Magnitude < 15 then
-                        local hum = p.Character:FindFirstChildOfClass("Humanoid")
-                        if hum and hum.Health > 0 then Utils.pcallW(function() p.Character:BreakJoints() end) end
-                    end
-                end
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("killAura") end,
-}
-Features["Kill Player"] = {
-    Enable = function()
-        if State.round.role ~= "Murderer" then Utils.notify("You are not Murderer", "error"); return end
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LP and p.Character then
-                local hum = p.Character:FindFirstChildOfClass("Humanoid")
-                if hum and hum.Health > 0 then Utils.pcallW(function() p.Character:BreakJoints() end); return end
-            end
-        end
-    end,
-    Disable = function() end,
-}
-Features["Sheriff Aimbot"] = {
-    Enable = function()
-        Utils.addConn("sAimbot", RunService.RenderStepped:Connect(function()
-            if State.round.role ~= "Murderer" then return end
-            local s = State.round.sheriff
-            if not s or not s.Character then return end
-            local head = s.Character:FindFirstChild("Head"); if not head then return end
-            Utils.pcallW(function() Camera.CFrame = CFrame.new(Camera.CFrame.Position, head.Position) end)
-        end))
-    end,
-    Disable = function() Utils.removeConn("sAimbot") end,
-}
-Features["Knife Silent Aim"] = {
-    Enable = function() Utils.notify("Silent Aim requires hook (unsupported)", "error") end,
-    Disable = function() end,
-}
-Features["Auto Fling Murderer"] = {
-    Enable = function()
-        Utils.addConn("flingM", RunService.Heartbeat:Connect(function()
-            local m = State.round.murderer; local root = Utils.getRoot()
-            if not m or not m.Character or not root then return end
-            local mRoot = m.Character:FindFirstChild("HumanoidRootPart")
-            if mRoot and (mRoot.Position - root.Position).Magnitude < 10 then
-                Utils.pcallW(function() mRoot:SetNetworkOwner(nil) end)
-                local bv = Instance.new("BodyVelocity", mRoot)
-                bv.MaxForce = Vector3.new(1e5,1e5,1e5)
-                bv.Velocity = Vector3.new(0,500,0)
-                task.delay(0.3, function() Utils.safeDestroy(bv) end)
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("flingM") end,
-}
-Features["Fake Knife Throw"] = {
-    Enable = function()
-        if State.round.role ~= "Murderer" then return end
-        local m = State.round.murderer
-        if m and m.Character then Utils.pcallW(function() m.Character:BreakJoints() end) end
-    end,
-    Disable = function() end,
-}
-Features["Break Gun"] = {
-    Enable = function()
-        if State.round.role ~= "Murderer" then return end
-        local s = State.round.sheriff
-        if s and s.Character then
-            local gun = s.Character:FindFirstChild("Gun") or s.Character:FindFirstChild("Revolver")
-            if gun then Utils.pcallW(function() gun:Destroy() end) end
-        end
-    end,
-    Disable = function() end,
-}
-Features["Predict Murderer"] = {
-    Enable = function()
-        Utils.addConn("predictM", RunService.Heartbeat:Connect(function()
-            if not State.round.active then return end
-            for _, p in ipairs(Players:GetPlayers()) do
-                if p ~= LP and p.Character and p.Character:FindFirstChild("Knife") then
-                    State.predicted = p; return
-                end
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("predictM"); State.predicted = nil end,
-}
-
--- SHERIFF
-Features["Shoot Murder"] = {
-    Enable = function()
-        Utils.addConn("shootM", RunService.Heartbeat:Connect(function() end))
-    end,
-    Disable = function() Utils.removeConn("shootM") end,
-}
-Features["Murderer Aimbot"] = {
-    Enable = function()
-        Utils.addConn("mAimbot", RunService.RenderStepped:Connect(function()
-            if State.round.role ~= "Sheriff" then return end
-            local m = State.round.murderer
-            if not m or not m.Character then return end
-            local head = m.Character:FindFirstChild("Head"); if not head then return end
-            Utils.pcallW(function() Camera.CFrame = CFrame.new(Camera.CFrame.Position, head.Position) end)
-        end))
-    end,
-    Disable = function() Utils.removeConn("mAimbot") end,
-}
-Features["Auto Shoot Murderer"] = {
-    Enable = function()
-        Utils.addConn("autoShoot", RunService.Heartbeat:Connect(function()
-            if State.round.role ~= "Sheriff" then return end
-            local char = Utils.getChar(); if not char then return end
-            local tool = char:FindFirstChildOfClass("Tool"); if not tool then return end
-            local m = State.round.murderer
-            if not m or not m.Character then return end
-            local head = m.Character:FindFirstChild("Head"); if not head then return end
-            Utils.pcallW(function() tool:Activate() end)
-        end))
-    end,
-    Disable = function() Utils.removeConn("autoShoot") end,
-}
-Features["Auto Get Gun"] = {
-    Enable = function()
-        Utils.addConn("autoGun", RunService.Heartbeat:Connect(function()
-            local char = Utils.getChar(); local root = Utils.getRoot()
-            if not char or not root then return end
-            for _, obj in ipairs(workspace:GetDescendants()) do
-                if obj:IsA("Tool") and (obj.Name == "Gun" or obj.Name == "Revolver") and not obj:IsDescendantOf(char) then
-                    local save = root.CFrame
-                    Utils.pcallW(function()
-                        root.CFrame = obj.CFrame + Vector3.new(0,2,0)
-                        obj.Parent = char
-                        root.CFrame = save
-                    end)
-                    return
-                end
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("autoGun") end,
-}
-Features["Sheriff Helper"] = {
-    Enable = function()
-        Utils.addConn("sHelper", RunService.RenderStepped:Connect(function()
-            if State.round.role ~= "Sheriff" then return end
-            local m = State.round.murderer
-            if not m or not m.Character then return end
-            local head = m.Character:FindFirstChild("Head")
-            if head then Utils.pcallW(function() Camera.CFrame = CFrame.new(Camera.CFrame.Position, head.Position) end) end
-        end))
-    end,
-    Disable = function() Utils.removeConn("sHelper") end,
-}
-Features["Auto Parry"] = {
-    Enable = function()
-        Utils.addConn("autoParry", RunService.Heartbeat:Connect(function()
-            local m = State.round.murderer; local root = Utils.getRoot()
-            if not m or not m.Character or not root then return end
-            local mRoot = m.Character:FindFirstChild("HumanoidRootPart")
-            if mRoot and (mRoot.Position - root.Position).Magnitude < 5 then
-                Utils.pcallW(function() end)
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("autoParry") end,
-}
-
--- INNOCENT
-Features["Auto Grab Gun"] = Features["Auto Get Gun"]
-Features["Auto Pick Gun/Knife"] = Features["Auto Get Gun"]
-Features["Auto Farm Coins"] = {
-    Enable = function()
-        Utils.addConn("farm", RunService.Heartbeat:Connect(function()
-            if not State.round.active then return end
-            local char = Utils.getChar(); local root = Utils.getRoot()
-            if not char or not root then return end
-            for _, obj in ipairs(workspace:GetDescendants()) do
-                if obj:IsA("BasePart") and obj.Name:find("Coin") then
-                    local save = root.CFrame
-                    Utils.pcallW(function()
-                        root.CFrame = obj.CFrame + Vector3.new(0,2,0)
-                        task.wait(0.05)
-                        root.CFrame = save
-                    end)
-                    return
-                end
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("farm") end,
-}
-Features["Auto Dodge"] = {
-    Enable = function()
-        Utils.addConn("dodge", RunService.Heartbeat:Connect(function()
-            local m = State.round.murderer; local root = Utils.getRoot()
-            if not m or not m.Character or not root then return end
-            local mRoot = m.Character:FindFirstChild("HumanoidRootPart")
-            if mRoot and (mRoot.Position - root.Position).Magnitude < 8 then
-                if os.clock() - (State.lastDodge or 0) < 1.5 then return end
-                State.lastDodge = os.clock()
-                local dir = (root.Position - mRoot.Position).Unit
-                local target = root.Position + dir * 6
-                Utils.pcallW(function() root.CFrame = CFrame.new(target) end)
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("dodge") end,
-}
-Features["Auto Escape"] = {
-    Enable = function()
-        Utils.addConn("escape", RunService.Heartbeat:Connect(function()
-            local m = State.round.murderer; local root = Utils.getRoot()
-            if not m or not m.Character or not root then return end
-            local mRoot = m.Character:FindFirstChild("HumanoidRootPart")
-            if mRoot and (mRoot.Position - root.Position).Magnitude < 20 then
-                if os.clock() - (State.lastEscape or 0) < 3 then return end
-                State.lastEscape = os.clock()
-                local hum = Utils.getHum()
-                if hum then Utils.pcallW(function() hum.WalkSpeed = 32 end) end
-                task.delay(2, function()
-                    local h = Utils.getHum()
-                    if h and not State.functions["Speed Hack"] then
-                        Utils.pcallW(function() h.WalkSpeed = 16 end)
-                    end
-                end)
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("escape") end,
-}
-
--- COMBAT
-Features["Aimbot"] = {
-    Enable = function()
-        Utils.addConn("aimbot", RunService.RenderStepped:Connect(function()
-            if not State.round.active then return end
-            local best, bestDist = nil, math.huge
-            for _, p in ipairs(Players:GetPlayers()) do
-                if p ~= LP and p.Character then
-                    local head = p.Character:FindFirstChild("Head")
-                    if head then
-                        local d = (head.Position - Camera.CFrame.Position).Magnitude
-                        if d < bestDist then best, bestDist = p, d end
-                    end
-                end
-            end
-            if best and best.Character then
-                local head = best.Character:FindFirstChild("Head")
-                if head then Utils.pcallW(function() Camera.CFrame = CFrame.new(Camera.CFrame.Position, head.Position) end) end
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("aimbot") end,
-}
-Features["Hitbox Expander"] = {
-    Enable = function()
-        Utils.addConn("hitbox", RunService.Heartbeat:Connect(function()
-            for _, p in ipairs(Players:GetPlayers()) do
-                if p ~= LP and p.Character then
-                    local head = p.Character:FindFirstChild("Head")
-                    if head and head:IsA("BasePart") then
-                        Utils.pcallW(function()
-                            if not head:GetAttribute("__origSize") then
-                                head:SetAttribute("__origSize", head.Size)
-                            end
-                            head.Size = head:GetAttribute("__origSize") * 2
-                        end)
-                    end
-                end
-            end
-        end))
-    end,
-    Disable = function()
-        Utils.removeConn("hitbox")
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p.Character then
-                local head = p.Character:FindFirstChild("Head")
-                if head and head:GetAttribute("__origSize") then
-                    Utils.pcallW(function() head.Size = head:GetAttribute("__origSize") end)
-                end
-            end
-        end
-    end,
-}
-Features["Silent Aim"] = Features["Aimbot"]
-
--- FLING
-local function doFling(target)
-    if not target or not target.Character then return end
-    local root = target.Character:FindFirstChild("HumanoidRootPart")
-    if not root then return end
-    Utils.pcallW(function() root:SetNetworkOwner(nil) end)
-    local bv = Instance.new("BodyVelocity", root)
-    bv.MaxForce = Vector3.new(1e5,1e5,1e5)
-    bv.Velocity = Vector3.new(math.random(-500,500), 800, math.random(-500,500))
-    local ba = Instance.new("BodyAngularVelocity", root)
-    ba.MaxTorque = Vector3.new(1e5,1e5,1e5)
-    ba.AngularVelocity = Vector3.new(math.random(-50,50), math.random(-50,50), math.random(-50,50))
-    task.delay(0.3, function() Utils.safeDestroy(bv); Utils.safeDestroy(ba) end)
-end
-Features["Touch Fling"] = {
-    Enable = function()
-        Utils.addConn("touchFling", RunService.Heartbeat:Connect(function()
-            local root = Utils.getRoot(); if not root then return end
-            for _, p in ipairs(Players:GetPlayers()) do
-                if p ~= LP and p.Character then
-                    local pRoot = p.Character:FindFirstChild("HumanoidRootPart")
-                    if pRoot and (pRoot.Position - root.Position).Magnitude < 4 then doFling(p) end
-                end
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("touchFling") end,
-}
-Features["Fling All"] = {
-    Enable = function()
-        for _, p in ipairs(Players:GetPlayers()) do if p ~= LP then doFling(p) end end
-    end,
-    Disable = function() end,
-}
-Features["Fling Selected"] = {
-    Enable = function()
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LP and p.Character then doFling(p); return end
-        end
-    end,
-    Disable = function() end,
-}
-Features["Fling Murderer"] = {
-    Enable = function() doFling(State.round.murderer) end,
-    Disable = function() end,
-}
-Features["Fling Sheriff"] = {
-    Enable = function() doFling(State.round.sheriff) end,
-    Disable = function() end,
-}
-
--- FARM
-Features["Coin/Candy"] = Features["Auto Farm Coins"]
-Features["Auto Farm XP"] = {
-    Enable = function()
-        Utils.addConn("farmXP", RunService.Heartbeat:Connect(function()
-            if not State.round.active then return end
-            local role = State.round.role
-            if role == "Murderer" and not State.functions["Kill All"] then
-                Features["Kill All"].Enable()
-            elseif role == "Sheriff" and not State.functions["Murderer Aimbot"] then
-                Features["Murderer Aimbot"].Enable()
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("farmXP") end,
-}
-
--- VISUALS
-Features["Fullbright"] = {
-    Enable = function()
-        State.lightingOrig = {
-            Ambient = Lighting.Ambient,
-            OutdoorAmbient = Lighting.OutdoorAmbient,
-            Brightness = Lighting.Brightness,
-        }
-        Utils.pcallW(function()
-            Lighting.Ambient = Color3.fromRGB(255,255,255)
-            Lighting.OutdoorAmbient = Color3.fromRGB(255,255,255)
-            Lighting.Brightness = 2
-        end)
-    end,
-    Disable = function()
-        if State.lightingOrig then
-            Utils.pcallW(function()
-                Lighting.Ambient = State.lightingOrig.Ambient
-                Lighting.OutdoorAmbient = State.lightingOrig.OutdoorAmbient
-                Lighting.Brightness = State.lightingOrig.Brightness
-            end)
-        end
-    end,
-}
-Features["Round Timer"] = {
-    Enable = function()
-        Utils.addConn("roundTimer", RunService.Heartbeat:Connect(function()
-            if State.round.active and State.ui.timerLabel then
-                local elapsed = tick() - State.round.startTime
-                State.ui.timerLabel.Text = string.format("%d:%02d", math.floor(elapsed / 60), math.floor(elapsed % 60))
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("roundTimer") end,
-}
-Features["FPS/Ping"] = {
-    Enable = function()
-        local lastTime = tick(); local frames = 0
-        Utils.addConn("fpsPing", RunService.RenderStepped:Connect(function()
-            frames = frames + 1
-            if tick() - lastTime >= 0.5 then
-                local fps = frames / (tick() - lastTime)
-                frames = 0; lastTime = tick()
-                if State.ui.fpsLabel then
-                    State.ui.fpsLabel.Text = string.format("FPS: %d", math.floor(fps))
-                end
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("fpsPing") end,
-}
-Features["Radar"] = {
-    Enable = function()
-        if State.ui.radar then State.ui.radar.Visible = true end
-        Utils.addConn("radar", RunService.Heartbeat:Connect(function()
-            if not State.ui.radar or not State.ui.radar.Visible then return end
-            local root = Utils.getRoot(); if not root then return end
-            local rs = State.ui.radar.AbsoluteSize.X
-            local scale = rs / 500
-            for _, p in ipairs(Players:GetPlayers()) do
-                local pRoot = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-                if pRoot then
-                    local rel = pRoot.Position - root.Position
-                    local dot = State.ui.radarDots and State.ui.radarDots[p] or Instance.new("Frame")
-                    dot.Size = UDim2.fromOffset(6,6); dot.BackgroundColor3 = roleColor(p); dot.BorderSizePixel = 0
-                    dot.Parent = dot.Parent or State.ui.radar
-                    Theme.corner(dot, 3)
-                    State.ui.radarDots = State.ui.radarDots or {}
-                    State.ui.radarDots[p] = dot
-                    dot.Position = UDim2.new(0.5, rel.X * scale, 0.5, rel.Z * scale)
-                end
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("radar"); if State.ui.radar then State.ui.radar.Visible = false end end,
-}
-Features["Kill Feed"] = {
-    Enable = function()
-        Utils.addConn("killFeed", RunService.Heartbeat:Connect(function() end))
-    end,
-    Disable = function() Utils.removeConn("killFeed") end,
-}
-Features["Stat Tracker"] = {
-    Enable = function()
-        Utils.addConn("statTracker", RunService.Heartbeat:Connect(function()
-            if State.ui.statsLabel then
-                local s = State.stats
-                State.ui.statsLabel.Text = string.format("K:%d D:%d W:%d R:%d", s.kills, s.deaths, s.wins, s.rounds)
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("statTracker") end,
-}
-
--- EMOTES
-Features["Sit Emote"] = {
-    Enable = function()
-        local hum = Utils.getHum()
-        if hum then Utils.pcallW(function()
-            hum:ChangeState(Enum.HumanoidStateType.Seated)
-            hum.PlatformStand = true
-            hum.WalkSpeed = 0; hum.JumpPower = 0
-        end) end
-    end,
-    Disable = function()
-        local hum = Utils.getHum()
-        if hum then Utils.pcallW(function()
-            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
-            hum.PlatformStand = false
-            hum.WalkSpeed = 16; hum.JumpPower = 50
-        end) end
-    end,
-}
-Features["Emotes"] = {
-    Enable = function()
-        Utils.addConn("emotes", RunService.Heartbeat:Connect(function() end))
-    end,
-    Disable = function() Utils.removeConn("emotes") end,
-}
-
--- DEFENSE
-Features["Anti-Fling"] = {
-    Enable = function()
-        Utils.addConn("antiFling", RunService.Heartbeat:Connect(function()
-            local root = Utils.getRoot()
-            if root and root.Velocity.Magnitude > 50 then
-                Utils.pcallW(function()
-                    root.Velocity = Vector3.zero
-                    root.RotVelocity = Vector3.zero
-                end)
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("antiFling") end,
-}
-Features["Anti-AFK"] = {
-    Enable = function()
-        Utils.addConn("antiAfk", RunService.Heartbeat:Connect(function()
-            local hum = Utils.getHum()
-            if hum then Utils.pcallW(function() hum.Jump = true end) end
-        end))
-    end,
-    Disable = function() Utils.removeConn("antiAfk") end,
-}
-Features["Godmode"] = {
-    Enable = function()
-        local hum = Utils.getHum()
-        if hum then Utils.pcallW(function()
-            hum.MaxHealth = math.huge; hum.Health = math.huge
-        end) end
-        Utils.addConn("godmode", RunService.Heartbeat:Connect(function()
-            local h = Utils.getHum()
-            if h then Utils.pcallW(function() h.Health = math.huge end) end
-        end))
-    end,
-    Disable = function()
-        Utils.removeConn("godmode")
-        local hum = Utils.getHum()
-        if hum then Utils.pcallW(function() hum.MaxHealth = 100; hum.Health = 100 end) end
-    end,
-}
-Features["Second Chance"] = {
-    Enable = function()
-        State.secondChanceUsed = false
-        local hum = Utils.getHum()
-        if hum then
-            Utils.addConn("secChance", hum.Died:Connect(function()
-                if State.secondChanceUsed then return end
-                State.secondChanceUsed = true
-                task.wait(0.5)
-                local char = Utils.getChar()
-                if char then Utils.pcallW(function() char:BreakJoints() end) end
-            end))
-        end
-    end,
-    Disable = function() Utils.removeConn("secChance") end,
-}
-Features["Anti-Kick"] = {
-    Enable = function()
-        if hookmetamethod then
-            local oldNamecall
-            oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-                if getnamecallmethod() == "Kick" then return end
-                return oldNamecall(self, ...)
-            end)
-            State.antiKickHook = oldNamecall
-        end
-    end,
-    Disable = function() State.antiKickHook = nil end,
-}
-
--- ADVANCED
-Features["Weapon Spawner"] = {
-    Enable = function()
-        local char = Utils.getChar(); if not char then return end
-        Utils.pcallW(function()
-            local knife = Instance.new("Tool"); knife.Name = "Knife"; knife.Parent = char
-        end)
-    end,
-    Disable = function() end,
-}
-Features["Instant Win"] = {
-    Enable = function() Utils.notify("Not supported", "error") end,
-    Disable = function() end,
-}
-Features["Auto Reset Character"].Enable = Features["Auto Reset Character"].Enable
-Features["Server Hop"] = {
-    Enable = function()
-        local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"
-        local ok, resp = pcall(function() return game:HttpGet(url) end)
-        if ok and resp then
-            local ok2, data = pcall(function() return HttpService:JSONDecode(resp) end)
-            if ok2 and data and data.data then
-                for _, server in ipairs(data.data) do
-                    if server.id ~= game.JobId and server.playing < server.maxPlayers then
-                        Utils.pcallW(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id, LP) end)
-                        return
-                    end
-                end
-            end
-        end
-    end,
-    Disable = function() end,
-}
-Features["FPS Boost"] = {
-    Enable = function()
-        State.fpsBoostOrig = { GlobalShadows = Lighting.GlobalShadows }
-        Utils.pcallW(function() Lighting.GlobalShadows = false end)
-        for _, obj in ipairs(workspace:GetDescendants()) do
-            if obj:IsA("Decal") or obj:IsA("ParticleEmitter") or obj:IsA("Trail") then
-                Utils.pcallW(function() obj.Enabled = false end)
-            end
-        end
-    end,
-    Disable = function()
-        if State.fpsBoostOrig then
-            Utils.pcallW(function() Lighting.GlobalShadows = State.fpsBoostOrig.GlobalShadows end)
-        end
-    end,
-}
-
--- SETTINGS
-Features["Rejoin"] = {
-    Enable = function()
-        Utils.pcallW(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP) end)
-    end,
-    Disable = function() end,
-}
-Features["Chat Spam"] = {
-    Enable = function()
-        State.chatSpamText = State.chatSpamText or "spam"
-        Utils.addConn("chatSpam", RunService.Heartbeat:Connect(function()
-            if os.clock() - (State.lastSpam or 0) < 2 then return end
-            State.lastSpam = os.clock()
-            Utils.pcallW(function()
-                local ch = TextChatService.TextChannels:FindFirstChild("RBXGeneral")
-                if ch then ch:SendAsync(State.chatSpamText) end
-            end)
-        end))
-    end,
-    Disable = function() Utils.removeConn("chatSpam") end,
-}
-Features["Trade Helper"] = {
-    Enable = function() Utils.notify("Trade Helper active", "info") end,
-    Disable = function() end,
-}
-Features["Server Info"] = {
-    Enable = function()
-        Utils.addConn("serverInfo", RunService.Heartbeat:Connect(function()
-            if State.ui.serverLabel then
-                State.ui.serverLabel.Text = string.format("P:%d J:%s", #Players:GetPlayers(), game.JobId:sub(1,8))
-            end
-        end))
-    end,
-    Disable = function() Utils.removeConn("serverInfo") end,
-}
-
--- ==================== PUBLIC API ====================
-function Synt4xErr0r.ToggleFeature(name)
-    local f = Features[name]
-    if not f then return nil end
-    State.functions[name] = not State.functions[name]
-    if State.functions[name] then
-        Utils.pcallW(f.Enable)
-    else
-        Utils.pcallW(f.Disable)
-    end
-    return State.functions[name]
-end
-Synt4xErr0r.Features = Features
-
--- ==================== RESPAWN ====================
-LP.CharacterAdded:Connect(function(char)
-    task.wait(1)
-    State.character = char
-    State.humanoid = char:FindFirstChildOfClass("Humanoid")
-    State.rootPart = char:FindFirstChild("HumanoidRootPart")
-    for name, f in pairs(Features) do
-        if State.functions[name] then
-            Utils.pcallW(f.Disable)
-            State.functions[name] = false
-        end
-    end
-    clearAllHL()
-end)
-
--- ==================== LOOP ====================
-RunService.RenderStepped:Connect(function(dt)
-    if not State.ui.panel or not State.ui.panel.Visible then return end
-    Utils.pcallW(function()
-        local t = tick()
-        local vp = Camera.ViewportSize
-        for _, fl in ipairs(State.ui.snowflakes or {}) do
-            fl.pos.Y = fl.pos.Y + fl.speed * dt
-            fl.pos.X = fl.pos.X + math.sin(t * 2 + fl.phase) * fl.amp * dt
-            if fl.pos.Y > vp.Y + 20 then
-                fl.pos.Y = -20; fl.pos.X = math.random(0, vp.X)
-            end
-            fl.label.Position = UDim2.new(0, fl.pos.X, 0, fl.pos.Y)
-            fl.label.Rotation = fl.label.Rotation + fl.rot * dt
-        end
-        if State.ui.tree then State.ui.tree.Rotation = math.sin(t * 0.5) * 2 end
-        for _, o in ipairs(State.ui.ornaments or {}) do
-            o.frame.Rotation = math.sin(t * 0.8 + o.phase) * 3
-        end
-    end)
-end)
-
--- ==================== INIT ====================
-Synt4xErr0r.Init = function()
-    UI.init()
-end
-Synt4xErr0r.Init()
-
-_G.Synt4xErr0r = Synt4xErr0r
+                        if State.ui.panel then
+                            State.ui.panel.Visible = not St
