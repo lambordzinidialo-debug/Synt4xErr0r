@@ -1,4 +1,4 @@
--- Synt4xErr0r MM2 v7.0+ | Optimized for Mobile (Vivo 1901 / Arceus / Delta)
+-- Synt4xErr0r MM2 v7.0+ | Full Production Build for Mobile (Vivo 1901 / Arceus / Delta)
 
 if Synt4xErr0r and Synt4xErr0r.State then
 	pcall(function()
@@ -17,8 +17,13 @@ if Synt4xErr0r and Synt4xErr0r.State then
 				bb:Destroy()
 			end
 		end
-		if Synt4xErr0r.State.ui and Synt4xErr0r.State.ui.screenGui then
-			Synt4xErr0r.State.ui.screenGui:Destroy()
+		if Synt4xErr0r.State.ui then
+			if Synt4xErr0r.State.ui.tradeHud then
+				Synt4xErr0r.State.ui.tradeHud:Destroy()
+			end
+			if Synt4xErr0r.State.ui.screenGui then
+				Synt4xErr0r.State.ui.screenGui:Destroy()
+			end
 		end
 	end)
 end
@@ -42,6 +47,7 @@ Synt4xErr0r = {
 	DEBUG = false,
 	Config = {
 		guiName = "Synt4xErr0r_MM2_v7",
+		skinUsername = "Synt4xErr0r_0x1",
 		categories = {
 			"Main",
 			"ESP",
@@ -75,10 +81,10 @@ Synt4xErr0r = {
 			Settings = "⚙️ Settings",
 		},
 		colors = {
-			bgDark = Color3.fromRGB(26, 11, 46),
-			bgMid = Color3.fromRGB(45, 27, 78),
-			neon = Color3.fromRGB(176, 38, 255),
-			neonBright = Color3.fromRGB(217, 70, 239),
+			bgDark = Color3.fromRGB(26, 11, 46),     -- #1A0B2E
+			bgMid = Color3.fromRGB(45, 27, 78),      -- #2D1B4E
+			neon = Color3.fromRGB(176, 38, 255),     -- #B026FF
+			neonBright = Color3.fromRGB(217, 70, 239), -- #D946EF
 			white = Color3.fromRGB(255, 255, 255),
 			lavender = Color3.fromRGB(233, 213, 255),
 			frostWhite = Color3.fromRGB(245, 240, 255),
@@ -185,6 +191,8 @@ Synt4xErr0r = {
 			knifeAura = 0,
 			sitGrace = 0,
 			chatStopUntil = 0,
+			gunWarn = 0,
+			escapeSpeedOverride = 0,
 		},
 		coinBlacklist = {},
 		predictScores = {},
@@ -210,6 +218,13 @@ Synt4xErr0r = {
 			up = false,
 			down = false,
 			currentWalk = 16,
+		},
+		skin3D = {
+			model = nil,
+			root = nil,
+			baseCFrame = CFrame.new(0, 0, 0),
+			phase = 0,
+			lastStep = 0,
 		},
 	},
 }
@@ -398,7 +413,7 @@ function Utils.getMapBounds()
 	local bestCenter, bestSize, bestVolume = nil, nil, 0
 
 	for _, child in ipairs(workspace:GetChildren()) do
-		if child ~= workspace.CurrentCamera and (child:IsA("Model") or child:IsA("Folder")) then
+		if child ~= workspace.CurrentCamera and child:IsA("Model") then
 			local nameLower = string.lower(child.Name)
 			local isPlayerChar = Players:GetPlayerFromCharacter(child) ~= nil
 			local isExcluded = isPlayerChar
@@ -406,7 +421,7 @@ function Utils.getMapBounds()
 				or string.find(nameLower, "debris", 1, true) ~= nil
 				or string.find(nameLower, "effect", 1, true) ~= nil
 
-			if not isExcluded and child:IsA("Model") then
+			if not isExcluded then
 				local ok, cf, size = pcall(function()
 					return child:GetBoundingBox()
 				end)
@@ -547,7 +562,6 @@ function Utils.refreshWorldCache(force)
 	State.cache.weapons = weapons
 end
 
--- Строгий анализ реального упавшего пистолета: не телепортируемся к живому шерифу с пушкой на руках
 function Utils.findDroppedGun()
 	Utils.refreshWorldCache(false)
 	local sheriffAliveWithGun = false
@@ -794,6 +808,10 @@ function Layout.recalculate()
 		State.ui.contentScroll.Position = UDim2.fromOffset(spec.cellW + 16, 48)
 		State.ui.contentScroll.Size = UDim2.new(1, -(spec.cellW + 24), 1, -56)
 	end
+	if State.ui.buttonBackdrop then
+		State.ui.buttonBackdrop.Position = UDim2.fromOffset(spec.cellW + 16, 48)
+		State.ui.buttonBackdrop.Size = UDim2.new(1, -(spec.cellW + 24), 1, -56)
+	end
 
 	if State.ui.toggleIcon then
 		local sz = Config.sizes.iconSize
@@ -817,7 +835,7 @@ function Layout.recalculate()
 	end
 end
 
--- 6. UI
+-- 6. UI (Включая улучшенную кастомизацию кнопок и 3D-фон скина Synt4xErr0r_0x1)
 local UI = {}
 Synt4xErr0r.UI = UI
 
@@ -946,6 +964,120 @@ local function makeDraggable(handle, target, onTap, customPosKey)
 	end)
 end
 
+-- Создание 3D-скина Synt4xErr0r_0x1 на фоне кнопок: пояс/грудь/голова — без ног и не вплотную к лицу
+local function buildFallbackRig(parentModel)
+	local function makePart(name, size, cf, color)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.CFrame = cf
+		p.Color = color
+		p.Material = Enum.Material.SmoothPlastic
+		p.Anchored = true
+		p.CanCollide = false
+		p.Parent = parentModel
+		return p
+	end
+	local hrp = makePart("HumanoidRootPart", Vector3.new(2, 2, 1), CFrame.new(0, 3, 0), Config.colors.bgMid)
+	parentModel.PrimaryPart = hrp
+	makePart("Torso", Vector3.new(2, 2, 1), CFrame.new(0, 3, 0), Config.colors.bgDark)
+	makePart("Head", Vector3.new(1.3, 1.3, 1.3), CFrame.new(0, 4.65, 0), Config.colors.lavender)
+	makePart("Left Arm", Vector3.new(1, 2, 1), CFrame.new(-1.5, 3, 0), Config.colors.neon)
+	makePart("Right Arm", Vector3.new(1, 2, 1), CFrame.new(1.5, 3, 0), Config.colors.neonBright)
+	makePart("Left Leg", Vector3.new(1, 2, 1), CFrame.new(-0.5, 1, 0), Config.colors.bgMid)
+	makePart("Right Leg", Vector3.new(1, 2, 1), CFrame.new(0.5, 1, 0), Config.colors.bgMid)
+	return hrp
+end
+
+local function buildSkin3DBackdrop(parentFrame)
+	if not parentFrame then
+		return
+	end
+	local vpFrame = Instance.new("ViewportFrame")
+	vpFrame.Name = "Skin3DBackdrop"
+	vpFrame.Size = UDim2.fromScale(1, 1)
+	vpFrame.BackgroundTransparency = 1
+	vpFrame.BorderSizePixel = 0
+	vpFrame.ImageTransparency = 0.28
+	vpFrame.Ambient = Color3.fromRGB(220, 210, 240)
+	vpFrame.LightColor = Color3.fromRGB(255, 255, 255)
+	vpFrame.LightDirection = Vector3.new(-0.5, -0.7, -0.6)
+	vpFrame.ZIndex = 72
+	vpFrame.Parent = parentFrame
+	State.ui.skinViewport = vpFrame
+
+	local worldModel = Instance.new("WorldModel")
+	worldModel.Parent = vpFrame
+
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 34
+	vpFrame.CurrentCamera = cam
+	cam.Parent = vpFrame
+
+	local rigModel = Instance.new("Model")
+	rigModel.Name = Config.skinUsername .. "_3D"
+	rigModel.Parent = worldModel
+	State.skin3D.model = rigModel
+
+	local hrp = buildFallbackRig(rigModel)
+
+	-- Попытка подгрузить реальный скин игрока Synt4xErr0r_0x1 через HumanoidDescription
+	task.spawn(function()
+		local okId, userId = pcall(function()
+			return Players:GetUserIdFromNameAsync(Config.skinUsername)
+		end)
+		if okId and userId and rigModel and rigModel.Parent then
+			local okDesc, desc = pcall(function()
+				return Players:GetHumanoidDescriptionFromUserIdAsync(userId)
+			end)
+			if okDesc and desc and rigModel and rigModel.Parent then
+				local okRig, built = pcall(function()
+					return Players:CreateHumanoidModelFromDescriptionAsync(desc, Enum.HumanoidRigType.R15)
+				end)
+				if okRig and built and rigModel and rigModel.Parent then
+					for _, child in ipairs(rigModel:GetChildren()) do
+						child:Destroy()
+					end
+					for _, part in ipairs(built:GetChildren()) do
+						if part:IsA("BasePart") or part:IsA("Accessory") or part:IsA("Humanoid") then
+							part.Parent = rigModel
+						end
+					end
+					built:Destroy()
+					for _, p in ipairs(rigModel:GetDescendants()) do
+						if p:IsA("BasePart") then
+							p.Anchored = true
+							p.CanCollide = false
+						end
+					end
+					local newRoot = rigModel:FindFirstChild("HumanoidRootPart") or rigModel:FindFirstChildWhichIsA("BasePart")
+					if newRoot then
+						rigModel.PrimaryPart = newRoot
+						hrp = newRoot
+					end
+				end
+			end
+		end
+
+		if hrp and hrp.Parent then
+			local baseCF = CFrame.new(0, 0, 0)
+			rigModel:PivotTo(baseCF)
+			State.skin3D.root = hrp
+			State.skin3D.baseCFrame = baseCF
+			-- Кадрирование: видна голова, плечи и верх корпуса до пояса (без ног, но не вплотную к лицу)
+			local focusPos = baseCF.Position + Vector3.new(0, 1.35, 0)
+			local camPos = focusPos + Vector3.new(0.45, 0.25, 5.4)
+			cam.CFrame = CFrame.lookAt(camPos, focusPos)
+		end
+	end)
+
+	local focusPos = Vector3.new(0, 1.35, 0)
+	local camPos = focusPos + Vector3.new(0.45, 0.25, 5.4)
+	cam.CFrame = CFrame.lookAt(camPos, focusPos)
+	State.skin3D.root = hrp
+	State.skin3D.baseCFrame = CFrame.new(0, 0, 0)
+end
+
 function UI.setMenuOpen(open)
 	State.menuOpen = open and true or false
 	if State.ui.mainPanel then
@@ -954,51 +1086,68 @@ function UI.setMenuOpen(open)
 	if State.ui.decorFrame then
 		State.ui.decorFrame.Visible = State.menuOpen
 	end
+	if State.ui.buttonBackdrop then
+		State.ui.buttonBackdrop.Visible = State.menuOpen
+	end
 end
 
+-- Улучшенная кастомизация строк переключателей и кнопок
 local function createToggleRow(parent, featureName, displayText)
 	local row = Instance.new("Frame")
 	row.Name = "Row_" .. featureName
 	row.Size = UDim2.new(1, -8, 0, Config.sizes.cellHeight)
 	row.BackgroundColor3 = Config.colors.bgMid
-	row.BackgroundTransparency = 0.2
+	row.BackgroundTransparency = 0.28
 	row.BorderSizePixel = 0
 	row.Parent = parent
-	Theme.applyCorner(row, 8)
+	Theme.applyCorner(row, 9)
+	Theme.applyGradient(row, Color3.fromRGB(54, 32, 92), Color3.fromRGB(28, 12, 48), 135)
+	local rowStroke = Theme.applyStroke(row, Config.colors.neon, 1.2, 0.45)
 
 	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -70, 1, 0)
-	title.Position = UDim2.fromOffset(10, 0)
+	title.Size = UDim2.new(1, -74, 1, 0)
+	title.Position = UDim2.fromOffset(12, 0)
 	title.BackgroundTransparency = 1
 	title.Text = displayText or featureName
 	title.TextColor3 = Config.colors.frostWhite
 	title.TextSize = 13
-	title.Font = Enum.Font.GothamMedium
+	title.Font = Enum.Font.GothamBold
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.TextTruncate = Enum.TextTruncate.AtEnd
 	title.Parent = row
 
 	local pill = Instance.new("TextButton")
-	pill.Size = UDim2.fromOffset(48, 26)
-	pill.Position = UDim2.new(1, -56, 0.5, -13)
-	pill.BackgroundColor3 = Color3.fromRGB(65, 45, 95)
+	pill.Size = UDim2.fromOffset(52, 28)
+	pill.Position = UDim2.new(1, -60, 0.5, -14)
+	pill.BackgroundColor3 = Color3.fromRGB(58, 38, 88)
 	pill.Text = "OFF"
 	pill.TextColor3 = Config.colors.lavender
 	pill.TextSize = 11
-	pill.Font = Enum.Font.GothamBold
+	pill.Font = Enum.Font.GothamBlack
 	pill.AutoButtonColor = false
 	pill.Parent = row
-	Theme.applyCorner(pill, 13)
+	Theme.applyCorner(pill, 14)
+	local pillStroke = Theme.applyStroke(pill, Config.colors.lavender, 1.1, 0.55)
 
 	local function refreshVisual(val)
 		if val then
 			pill.BackgroundColor3 = Config.colors.neon
 			pill.Text = "ON"
 			pill.TextColor3 = Config.colors.white
+			pillStroke.Color = Config.colors.neonBright
+			pillStroke.Transparency = 0.1
+			rowStroke.Color = Config.colors.neonBright
+			rowStroke.Transparency = 0.2
+			row.BackgroundTransparency = 0.18
 		else
-			pill.BackgroundColor3 = Color3.fromRGB(65, 45, 95)
+			pill.BackgroundColor3 = Color3.fromRGB(58, 38, 88)
 			pill.Text = "OFF"
 			pill.TextColor3 = Config.colors.lavender
+			pillStroke.Color = Config.colors.lavender
+			pillStroke.Transparency = 0.55
+			rowStroke.Color = Config.colors.neon
+			rowStroke.Transparency = 0.45
+			row.BackgroundTransparency = 0.28
 		end
 	end
 
@@ -1006,12 +1155,10 @@ local function createToggleRow(parent, featureName, displayText)
 	table.insert(State.ui.toggleRefs[featureName], refreshVisual)
 	refreshVisual(State.functions[featureName] == true)
 
-	local function handleToggle()
+	pill.MouseButton1Click:Connect(function()
 		local nextVal = not (State.functions[featureName] == true)
 		Synt4xErr0r.setFeature(featureName, nextVal)
-	end
-
-	pill.MouseButton1Click:Connect(handleToggle)
+	end)
 	return row
 end
 
@@ -1020,16 +1167,24 @@ local function createActionRow(parent, featureName, displayText)
 	btn.Name = "Action_" .. featureName
 	btn.Size = UDim2.new(1, -8, 0, Config.sizes.buttonHeight)
 	btn.BackgroundColor3 = Config.colors.bgMid
-	btn.BackgroundTransparency = 0.1
+	btn.BackgroundTransparency = 0.22
 	btn.Text = displayText or featureName
 	btn.TextColor3 = Config.colors.white
 	btn.TextSize = 13
 	btn.Font = Enum.Font.GothamBold
+	btn.AutoButtonColor = false
 	btn.Parent = parent
-	Theme.applyCorner(btn, 8)
-	Theme.applyStroke(btn, Config.colors.neon, 1.2, 0.35)
+	Theme.applyCorner(btn, 9)
+	Theme.applyGradient(btn, Color3.fromRGB(72, 36, 122), Color3.fromRGB(34, 15, 58), 90)
+	local stroke = Theme.applyStroke(btn, Config.colors.neonBright, 1.3, 0.28)
 
 	btn.MouseButton1Click:Connect(function()
+		stroke.Transparency = 0.0
+		task.delay(0.12, function()
+			if stroke and stroke.Parent then
+				stroke.Transparency = 0.28
+			end
+		end)
 		Synt4xErr0r.triggerAction(featureName)
 	end)
 	return btn
@@ -1046,24 +1201,25 @@ local function createSliderRow(parent, sliderKey, minVal, maxVal, decimals)
 	row.Name = "Slider_" .. sliderKey
 	row.Size = UDim2.new(1, -8, 0, 48)
 	row.BackgroundColor3 = Config.colors.bgMid
-	row.BackgroundTransparency = 0.25
+	row.BackgroundTransparency = 0.3
 	row.BorderSizePixel = 0
 	row.Parent = parent
-	Theme.applyCorner(row, 8)
+	Theme.applyCorner(row, 9)
+	Theme.applyStroke(row, Config.colors.neon, 1.1, 0.45)
 
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.new(1, -16, 0, 18)
-	label.Position = UDim2.fromOffset(8, 3)
+	label.Position = UDim2.fromOffset(10, 3)
 	label.BackgroundTransparency = 1
 	label.TextColor3 = Config.colors.lavender
 	label.TextSize = 12
-	label.Font = Enum.Font.GothamMedium
+	label.Font = Enum.Font.GothamBold
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.Parent = row
 
 	local barBg = Instance.new("Frame")
-	barBg.Size = UDim2.new(1, -16, 0, 10)
-	barBg.Position = UDim2.fromOffset(8, 28)
+	barBg.Size = UDim2.new(1, -20, 0, 10)
+	barBg.Position = UDim2.fromOffset(10, 28)
 	barBg.BackgroundColor3 = Config.colors.bgDark
 	barBg.BorderSizePixel = 0
 	barBg.Parent = row
@@ -1147,23 +1303,25 @@ local function createDropdownRow(parent, key, options)
 	row.Name = "Dropdown_" .. key
 	row.Size = UDim2.new(1, -8, 0, Config.sizes.buttonHeight)
 	row.BackgroundColor3 = Config.colors.bgMid
-	row.BackgroundTransparency = 0.2
+	row.BackgroundTransparency = 0.25
 	row.BorderSizePixel = 0
 	row.Parent = parent
-	Theme.applyCorner(row, 8)
+	Theme.applyCorner(row, 9)
+	Theme.applyStroke(row, Config.colors.neon, 1.1, 0.4)
 
 	local btn = Instance.new("TextButton")
 	btn.Size = UDim2.new(1, -8, 1, -6)
 	btn.Position = UDim2.fromOffset(4, 3)
 	btn.BackgroundColor3 = Config.colors.bgDark
+	btn.BackgroundTransparency = 0.25
 	btn.TextColor3 = Config.colors.frostWhite
 	btn.TextSize = 12
 	btn.Font = Enum.Font.GothamBold
 	btn.Parent = row
-	Theme.applyCorner(btn, 6)
+	Theme.applyCorner(btn, 7)
 
 	local function refreshText()
-		btn.Text = string.format("%s: %s", key, tostring(State.dropdowns[key] or options[1] or ""))
+		btn.Text = string.format("▾ %s: %s", key, tostring(State.dropdowns[key] or options[1] or ""))
 	end
 	refreshText()
 
@@ -1190,15 +1348,17 @@ local function createTextBoxRow(parent, key, placeholder)
 	row.Name = "TextBox_" .. key
 	row.Size = UDim2.new(1, -8, 0, Config.sizes.buttonHeight)
 	row.BackgroundColor3 = Config.colors.bgMid
-	row.BackgroundTransparency = 0.2
+	row.BackgroundTransparency = 0.25
 	row.BorderSizePixel = 0
 	row.Parent = parent
-	Theme.applyCorner(row, 8)
+	Theme.applyCorner(row, 9)
+	Theme.applyStroke(row, Config.colors.neon, 1.1, 0.4)
 
 	local box = Instance.new("TextBox")
 	box.Size = UDim2.new(1, -12, 1, -6)
 	box.Position = UDim2.fromOffset(6, 3)
 	box.BackgroundColor3 = Config.colors.bgDark
+	box.BackgroundTransparency = 0.25
 	box.Text = tostring(State.textboxes[key] or "")
 	box.PlaceholderText = placeholder or key
 	box.TextColor3 = Config.colors.white
@@ -1207,7 +1367,7 @@ local function createTextBoxRow(parent, key, placeholder)
 	box.Font = Enum.Font.GothamMedium
 	box.ClearTextOnFocus = false
 	box.Parent = row
-	Theme.applyCorner(box, 6)
+	Theme.applyCorner(box, 7)
 
 	box.FocusLost:Connect(function()
 		State.textboxes[key] = box.Text
@@ -1592,6 +1752,19 @@ function UI.build()
 		})
 	end
 
+	-- 3D Skin Backdrop позади кнопок
+	local buttonBackdrop = Instance.new("Frame")
+	buttonBackdrop.Name = "ButtonBackdrop"
+	buttonBackdrop.Position = UDim2.fromOffset(spec.cellW + 16, 48)
+	buttonBackdrop.Size = UDim2.new(1, -(spec.cellW + 24), 1, -56)
+	buttonBackdrop.BackgroundTransparency = 1
+	buttonBackdrop.ClipsDescendants = true
+	buttonBackdrop.Visible = false
+	buttonBackdrop.ZIndex = 72
+	buttonBackdrop.Parent = mainPanel
+	State.ui.buttonBackdrop = buttonBackdrop
+	buildSkin3DBackdrop(buttonBackdrop)
+
 	-- TopBar
 	local topBar = Instance.new("Frame")
 	topBar.Name = "TopBar"
@@ -1674,7 +1847,7 @@ function UI.build()
 	catLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	catLayout.Parent = catScroll
 
-	-- Content Area
+	-- Content Area (поверх 3D-фона кнопок)
 	local contentScroll = Instance.new("ScrollingFrame")
 	contentScroll.Name = "ContentScroll"
 	contentScroll.Position = UDim2.fromOffset(spec.cellW + 16, 48)
@@ -1733,7 +1906,7 @@ function UI.build()
 	end
 	UI.rebuildCategoryContent(State.activeCategory, "")
 
-	-- Loading Screen (экономная, без тяжёлых орбит)
+	-- Loading Screen
 	local splash = Instance.new("Frame")
 	splash.Name = "LoadingScreen"
 	splash.Size = UDim2.fromScale(1, 1)
@@ -1786,7 +1959,7 @@ function UI.build()
 	splashFill.BackgroundColor3 = Config.colors.neonBright
 	splashFill.BorderSizePixel = 0
 	splashFill.ZIndex = 122
-	splashFill.Parent = splashFill and splashBarBg
+	splashFill.Parent = splashBarBg
 	Theme.applyCorner(splashFill, 5)
 
 	local splashTree = Instance.new("TextLabel")
@@ -1950,7 +2123,11 @@ local function runCoinFarmStep(filterMode, maxRadius, returnIfDone, notifySingle
 	Utils.pcallW(function()
 		local limitSteps = notifySingle and 1 or math.min(#coins, 6)
 		for i = 1, limitSteps do
-			local stillActive = notifySingle or State.functions["Auto Farm Coins"] or State.functions["Coin/Candy"] or State.functions["Auto Farm XP"] or State.functions["Auto Farm Coins (Innocent)"]
+			local stillActive = notifySingle
+				or State.functions["Auto Farm Coins"]
+				or State.functions["Coin/Candy"]
+				or State.functions["Auto Farm XP"]
+				or State.functions["Auto Farm Coins (Innocent)"]
 			if not stillActive then
 				break
 			end
@@ -1959,7 +2136,6 @@ local function runCoinFarmStep(filterMode, maxRadius, returnIfDone, notifySingle
 				break
 			end
 
-			-- На каждом шаге берём самую близкую валидную монету из актуального списка
 			local freshList = Utils.getValidCoins(filterMode, maxRadius)
 			local target = freshList[1]
 			if not target or not target.part or not target.part.Parent then
@@ -1984,7 +2160,6 @@ local function runCoinFarmStep(filterMode, maxRadius, returnIfDone, notifySingle
 			if confirmed then
 				collectedCount += 1
 			else
-				-- Микро-коррекция на случай смещения хитбокса
 				local _, r2 = select(2, Utils.getCharacter(LocalPlayer))
 				if r2 and r2.Parent and target.part and target.part.Parent then
 					r2.CFrame = CFrame.new(targetPos + Vector3.new(0, 0.5, 0))
@@ -2048,7 +2223,6 @@ local function runWeaponGrabStep(allowKnifeFallback, magnetMode)
 	end
 
 	if not targetPart then
-		-- Если пистолета на карте нет, не телепортируемся вслепую к шерифу
 		if sheriffAliveWithGun and not allowKnifeFallback and tick() > (State.cooldowns.gunWarn or 0) then
 			State.cooldowns.gunWarn = tick() + 3.0
 			UI.notify("🔫 Пистолет ещё у живого шерифа, ждём дроп", Config.colors.iceBlue)
@@ -2085,7 +2259,6 @@ local function runWeaponGrabStep(allowKnifeFallback, magnetMode)
 	return true
 end
 
--- Очистка и обновление ESP
 local function clearAllVisuals()
 	for k, hl in pairs(State.highlights) do
 		pcall(function()
@@ -2181,7 +2354,6 @@ local function updateESP()
 		end
 	end
 
-	-- Gun/Knife ESP & Coin ESP & Gun Drop Alert
 	if State.functions["Gun/Knife ESP"] or State.functions["Coin ESP"] or State.functions["Gun Drop Alert"] then
 		Utils.refreshWorldCache(false)
 		if State.functions["Gun/Knife ESP"] then
@@ -2269,7 +2441,6 @@ local function updateESP()
 	end
 end
 
--- Поиск цели для камер и боя
 local function findAimTarget(filterMode, maxFovPx)
 	local cam = workspace.CurrentCamera
 	if not cam then
@@ -2308,7 +2479,6 @@ local function findAimTarget(filterMode, maxFovPx)
 	return bestPlr
 end
 
--- Управление плавающей кнопкой Shoot Murder
 local function setShootMurderButton(enabled)
 	if not enabled then
 		if State.ui.shootBtn then
@@ -2368,7 +2538,6 @@ local function setShootMurderButton(enabled)
 	end, nil)
 end
 
--- Управление сенсорными кнопками полёта Fly ▲ / ▼
 local function setFlyPad(enabled)
 	if not enabled then
 		State.flyInput.up = false
@@ -2427,9 +2596,7 @@ local function setFlyPad(enabled)
 	dnBtn.MouseLeave:Connect(function() State.flyInput.down = false end)
 end
 
--- Виджеты Visuals / Settings
 local function syncHudWidgets()
-	-- Round Timer
 	if State.functions["Round Timer"] and not State.ui.timerLabel and State.ui.screenGui then
 		local lbl = Instance.new("TextLabel")
 		lbl.Name = "RoundTimerHud"
@@ -2451,7 +2618,6 @@ local function syncHudWidgets()
 		State.ui.timerLabel = nil
 	end
 
-	-- FPS/Ping
 	if State.functions["FPS/Ping"] and not State.ui.fpsLabel and State.ui.screenGui then
 		local lbl = Instance.new("TextLabel")
 		lbl.Name = "FpsPingHud"
@@ -2471,7 +2637,6 @@ local function syncHudWidgets()
 		State.ui.fpsLabel = nil
 	end
 
-	-- Murderer Distance
 	if State.functions["Murderer Distance"] and not State.ui.distLabel and State.ui.screenGui then
 		local lbl = Instance.new("TextLabel")
 		lbl.Name = "MurderDistHud"
@@ -2492,7 +2657,6 @@ local function syncHudWidgets()
 		State.ui.distLabel = nil
 	end
 
-	-- Role Counter HUD
 	if State.functions["Role Counter HUD"] and not State.ui.roleCounterLabel and State.ui.screenGui then
 		local lbl = Instance.new("TextLabel")
 		lbl.Name = "RoleCounterHud"
@@ -2512,7 +2676,6 @@ local function syncHudWidgets()
 		State.ui.roleCounterLabel = nil
 	end
 
-	-- Stat Tracker
 	if State.functions["Stat Tracker"] and not State.ui.statFrame and State.ui.screenGui then
 		local f = Instance.new("Frame")
 		f.Name = "StatTrackerHud"
@@ -2558,7 +2721,6 @@ local function syncHudWidgets()
 		State.ui.statFrame = nil
 	end
 
-	-- Kill Feed
 	if State.functions["Kill Feed"] and not State.ui.killFeedFrame and State.ui.screenGui then
 		local f = Instance.new("Frame")
 		f.Name = "KillFeedHud"
@@ -2577,7 +2739,6 @@ local function syncHudWidgets()
 		State.ui.killFeedFrame = nil
 	end
 
-	-- Radar/Minimap
 	if State.functions["Radar/Minimap"] and not State.ui.radarFrame and State.ui.screenGui then
 		local sz = (State.ui.layoutSpec and State.ui.layoutSpec.radarSize) or 160
 		local f = Instance.new("Frame")
@@ -2596,7 +2757,6 @@ local function syncHudWidgets()
 		State.ui.radarFrame = nil
 	end
 
-	-- Server Info
 	if State.functions["Server Info"] and not State.ui.serverInfoLabel and State.ui.screenGui then
 		local lbl = Instance.new("TextLabel")
 		lbl.Name = "ServerInfoHud"
@@ -2614,6 +2774,27 @@ local function syncHudWidgets()
 	elseif not State.functions["Server Info"] and State.ui.serverInfoLabel then
 		pcall(function() State.ui.serverInfoLabel:Destroy() end)
 		State.ui.serverInfoLabel = nil
+	end
+
+	if State.functions["Trade Helper"] and not State.ui.tradeHud and State.ui.screenGui then
+		local lbl = Instance.new("TextLabel")
+		lbl.Name = "Synt4xTradeInfo"
+		lbl.AnchorPoint = Vector2.new(0.5, 0)
+		lbl.Position = UDim2.new(0.5, 0, 0, 82)
+		lbl.Size = UDim2.fromOffset(240, 28)
+		lbl.BackgroundColor3 = Config.colors.bgDark
+		lbl.BackgroundTransparency = 0.2
+		lbl.Text = "💎 Trade Helper: Ready"
+		lbl.TextColor3 = Config.colors.gold
+		lbl.TextSize = 12
+		lbl.Font = Enum.Font.GothamBold
+		lbl.ZIndex = 82
+		lbl.Parent = State.ui.screenGui
+		Theme.applyCorner(lbl, 8)
+		State.ui.tradeHud = lbl
+	elseif not State.functions["Trade Helper"] and State.ui.tradeHud then
+		pcall(function() State.ui.tradeHud:Destroy() end)
+		State.ui.tradeHud = nil
 	end
 end
 
@@ -2648,7 +2829,6 @@ function Features.pushKillFeed(msg)
 	end)
 end
 
--- Одиночные действия (кнопки)
 function Synt4xErr0r.triggerAction(name)
 	local _, myHum, myRoot = Utils.getCharacter(LocalPlayer)
 	if name == "TP Murder" then
@@ -2851,7 +3031,6 @@ function Synt4xErr0r.triggerAction(name)
 	end
 end
 
--- Переключатели с синхронизацией
 function Synt4xErr0r.setFeature(featureName, value)
 	local boolVal = value and true or false
 	State.functions[featureName] = boolVal
@@ -2863,7 +3042,6 @@ function Synt4xErr0r.setFeature(featureName, value)
 		end
 	end
 
-	-- Синхронизация парных функций между вкладками
 	local syncMap = {
 		["Aimbot / Silent Aim"] = "Silent Aim",
 		["Silent Aim"] = "Aimbot / Silent Aim",
@@ -2993,7 +3171,6 @@ function Synt4xErr0r.setFeature(featureName, value)
 	UI.notify((boolVal and "✅ Включено: " or "⛔ Выключено: ") .. featureName, boolVal and Config.colors.green or Config.colors.lavender)
 end
 
--- Ввод с клавиатуры (Fly Space/Ctrl)
 Utils.bindConn("InputBegan_Fly", UserInputService.InputBegan, function(input, processed)
 	if processed then return end
 	if State.functions["Fly"] then
@@ -3060,7 +3237,7 @@ local function updateCameraPriority(dt)
 		end
 	end
 
-	-- 3. Sheriff Aimbot (для Murderer)
+	-- 3. Sheriff Aimbot
 	if State.functions["Sheriff Aimbot"] and State.round.sheriff and Utils.isAlive(State.round.sheriff) then
 		local sHead = State.round.sheriff.Character and (State.round.sheriff.Character:FindFirstChild("Head") or State.round.sheriff.Character:FindFirstChild("HumanoidRootPart"))
 		if sHead then
@@ -3109,6 +3286,13 @@ local function updateVisuals(dt)
 	if not State.ui.mainPanel or not State.ui.mainPanel.Visible then
 		return
 	end
+
+	-- Лёгкое покачивание 3D-скина Synt4xErr0r_0x1 на фоне кнопок
+	if State.skin3D.model and State.skin3D.model.Parent then
+		local sway = math.sin(t * 1.2) * 0.12
+		State.skin3D.model:PivotTo(State.skin3D.baseCFrame * CFrame.Angles(0, sway, 0))
+	end
+
 	local pW = State.ui.mainPanel.AbsoluteSize.X
 	local pH = State.ui.mainPanel.AbsoluteSize.Y
 	local snow = State.ui.snowflakes or {}
@@ -3130,7 +3314,6 @@ Utils.bindConn("Loop_RenderStepped", RunService.RenderStepped, function(dt)
 	Utils.pcallW(updateCameraPriority, dt)
 end)
 
--- Фоновые циклы с безопасными паузами и интервалами под Vivo 1901
 local lastRoundCheck = 0
 local lastEspCheck = 0
 local lastCombatCheck = 0
@@ -3152,7 +3335,6 @@ Utils.bindConn("Loop_Heartbeat", RunService.Heartbeat, function(dt)
 
 	local char, hum, root = Utils.getCharacter(LocalPlayer)
 
-	-- Fly & Anti-Fling & Noclip & Speed Hack (быстрые физические проверки)
 	if hum and root and hum.Health > 0 then
 		if State.functions["Anti-Fling"] then
 			local spd = root.AssemblyLinearVelocity.Magnitude
@@ -3198,15 +3380,14 @@ Utils.bindConn("Loop_Heartbeat", RunService.Heartbeat, function(dt)
 			local vert = 0
 			if State.flyInput.up then vert += flySpd end
 			if State.flyInput.down then vert -= flySpd end
-			local moveVec = hum.MoveDirection * flySpd + Vector3.new(0, vert, 0)
-			bv.Velocity = moveVec
+			bv.Velocity = hum.MoveDirection * flySpd + Vector3.new(0, vert, 0)
 			local cam = workspace.CurrentCamera
 			if cam then
 				bg.CFrame = cam.CFrame
 			end
 		end
 
-		if State.functions["Speed Hack"] and tick() >= (State.cooldowns.escapeSpeedOverride or 0) then
+		if State.functions["Speed Hack"] and now >= (State.cooldowns.escapeSpeedOverride or 0) then
 			local targetSpd = State.sliders["Speed Hack"] or 40
 			State.flyInput.currentWalk = State.flyInput.currentWalk + (targetSpd - State.flyInput.currentWalk) * math.clamp(dt * 10, 0, 1)
 			hum.WalkSpeed = State.flyInput.currentWalk
@@ -3229,7 +3410,6 @@ Utils.bindConn("Loop_Heartbeat", RunService.Heartbeat, function(dt)
 		end
 	end
 
-	-- Монитор раунда (0.5s)
 	if (now - lastRoundCheck) >= Config.roundCheckRate then
 		lastRoundCheck = now
 		local foundM, foundS = nil, nil
@@ -3304,11 +3484,9 @@ Utils.bindConn("Loop_Heartbeat", RunService.Heartbeat, function(dt)
 		end
 	end
 
-	-- Бой, защита от угрозы и фарм (~0.08s)
 	if (now - lastCombatCheck) >= 0.08 then
 		lastCombatCheck = now
 		if hum and root and hum.Health > 0 then
-			-- Knife Reach
 			if State.functions["Knife Reach"] then
 				local knife = Utils.hasTool(LocalPlayer, "Knife")
 				if knife then
@@ -3328,7 +3506,6 @@ Utils.bindConn("Loop_Heartbeat", RunService.Heartbeat, function(dt)
 				end
 			end
 
-			-- Hitbox Expander
 			if State.functions["Hitbox Expander"] then
 				local hSz = State.sliders["Hitbox Size"] or 2.5
 				for _, plr in ipairs(Players:GetPlayers()) do
@@ -3351,7 +3528,6 @@ Utils.bindConn("Loop_Heartbeat", RunService.Heartbeat, function(dt)
 				end
 			end
 
-			-- Murderer threat checks
 			local mPlr = State.round.murderer
 			local _, _, mRoot = Utils.getCharacter(mPlr)
 			local mDist = mRoot and (mRoot.Position - root.Position).Magnitude or math.huge
@@ -3418,7 +3594,6 @@ Utils.bindConn("Loop_Heartbeat", RunService.Heartbeat, function(dt)
 				end)
 			end
 
-			-- Sheriff / Innocent gun drop checks
 			if State.functions["Auto Get Gun"] or State.functions["Auto Grab Gun"] then
 				runWeaponGrabStep(false, false)
 			elseif State.functions["Auto Pick Gun/Knife"] then
@@ -3427,7 +3602,6 @@ Utils.bindConn("Loop_Heartbeat", RunService.Heartbeat, function(dt)
 				runWeaponGrabStep(false, true)
 			end
 
-			-- Coin Farming (быстрый переход между монетами с проверкой подбора)
 			if State.functions["Auto Farm Coins"] or State.functions["Auto Farm Coins (Innocent)"] then
 				runCoinFarmStep("coin_only", State.sliders["Farm Radius"] or 150, false, false)
 			elseif State.functions["Coin/Candy"] then
@@ -3436,7 +3610,6 @@ Utils.bindConn("Loop_Heartbeat", RunService.Heartbeat, function(dt)
 				runCoinFarmStep("xp", State.sliders["Farm Radius"] or 200, false, false)
 			end
 
-			-- Fling toggles
 			if State.functions["Touch Fling"] then
 				for _, plr in ipairs(Players:GetPlayers()) do
 					if plr ~= LocalPlayer and Utils.isAlive(plr) then
@@ -3462,7 +3635,6 @@ Utils.bindConn("Loop_Heartbeat", RunService.Heartbeat, function(dt)
 				end
 			end
 
-			-- Chat Spam
 			if State.functions["Chat Spam"] and now >= (State.cooldowns.chatStopUntil or 0) then
 				local delaySec = math.clamp(State.sliders["Chat Spam Delay"] or 2.0, 0.5, 5.0)
 				if now >= (State.cooldowns.chat or 0) then
@@ -3476,13 +3648,11 @@ Utils.bindConn("Loop_Heartbeat", RunService.Heartbeat, function(dt)
 		end
 	end
 
-	-- ESP обновление (0.5s)
 	if (now - lastEspCheck) >= 0.5 then
 		lastEspCheck = now
 		Utils.pcallW(updateESP)
 	end
 
-	-- HUD & Anti-AFK (0.5s)
 	if (now - lastHudTick) >= 0.5 then
 		lastHudTick = now
 		if State.ui.timerLabel then
@@ -3537,13 +3707,33 @@ Utils.bindConn("Loop_Heartbeat", RunService.Heartbeat, function(dt)
 			end
 		end
 		if State.ui.serverInfoLabel then
+			local pMs = 0
+			pcall(function() pMs = math.floor(LocalPlayer:GetNetworkPing() * 1000) end)
 			State.ui.serverInfoLabel.Text = string.format(
 				"🌐 Игроков: %d/%d | Ping: %d ms\nID: %s",
 				#Players:GetPlayers(),
 				Players.MaxPlayers,
-				math.floor((pcall(function() return LocalPlayer:GetNetworkPing() end) and LocalPlayer:GetNetworkPing() * 1000) or 0),
+				pMs,
 				string.sub(tostring(game.JobId), 1, 8)
 			)
+		end
+		if State.ui.tradeHud then
+			local tradeGui = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui") and LocalPlayer.PlayerGui:FindFirstChild("TradeGUI", true)
+			if tradeGui then
+				local totalVal = 0
+				for _, item in ipairs(tradeGui:GetDescendants()) do
+					local nLow = string.lower(item.Name)
+					for rar, val in pairs(Config.tradeValues) do
+						if string.find(nLow, rar, 1, true) then
+							totalVal += val
+							break
+						end
+					end
+				end
+				State.ui.tradeHud.Text = string.format("💎 Оценка обмена: %d", totalVal)
+			else
+				State.ui.tradeHud.Text = "💎 Trade Helper: Ожидание обмена"
+			end
 		end
 
 		local anyAfk = State.functions["Anti-AFK"] or State.functions["Anti-AFK (Settings)"]
@@ -3557,7 +3747,6 @@ Utils.bindConn("Loop_Heartbeat", RunService.Heartbeat, function(dt)
 	end
 end)
 
--- Отслеживание персонажа, смертей и респавна
 local function bindCharacterEvents(char)
 	if not char then return end
 	local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
