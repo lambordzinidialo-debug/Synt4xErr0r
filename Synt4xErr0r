@@ -3328,8 +3328,7 @@ local function updateHudWidgets(dt, now)
 		if on then
 			local sl = State.ui.statTrackerHud:FindFirstChild("StatLabel")
 			if sl and sl:IsA("TextLabel") then
-				sl.Text = string.format("Kills: %d | Deaths: %d
-Wins: %d | Rounds: %d", State.stats.kills, State.stats.deaths, State.stats.wins, State.stats.rounds)
+				sl.Text = string.format("Kills: %d | Deaths: %d\nWins: %d | Rounds: %d", State.stats.kills, State.stats.deaths, State.stats.wins, State.stats.rounds)
 			end
 		end
 	end
@@ -3807,3 +3806,1557 @@ local function init()
 end
 
 init()
+-- ============================================================================
+-- 10. РАСШИРЕННЫЕ БОЕВЫЕ, ЗАЩИТНЫЕ И СЕРВЕРНЫЕ МЕХАНИКИ (v13.1 EXTENSIONS)
+-- ============================================================================
+local Extensions = {}
+
+local function setPartHitboxState(part, sizeVec, transVal, canCollideVal, saveTable)
+	if not part or not part.Parent or not part:IsA("BasePart") then
+		return
+	end
+	if not saveTable[part] then
+		saveTable[part] = {
+			Size = part.Size,
+			Transparency = part.Transparency,
+			CanCollide = part.CanCollide,
+			Massless = part.Massless,
+		}
+	end
+	pcall(function()
+		part.Size = sizeVec
+		part.Transparency = transVal
+		part.CanCollide = canCollideVal
+		part.Massless = true
+	end)
+end
+
+local function restoreSavedParts(saveTable)
+	for part, saved in pairs(saveTable) do
+		if part and part.Parent and part:IsA("BasePart") then
+			pcall(function()
+				part.Size = saved.Size
+				part.Transparency = saved.Transparency
+				part.CanCollide = saved.CanCollide
+				part.Massless = saved.Massless
+			end)
+		end
+		saveTable[part] = nil
+	end
+end
+
+function Extensions.updateHitboxExpander()
+	local enabled = State.functions["Hitbox Expander"] == true
+	if not enabled then
+		restoreSavedParts(State.hitboxSavedParts)
+		return
+	end
+	local mult = math.clamp(State.sliders["Hitbox Size"] or 2.5, 1.0, 6.0)
+	local targetMode = State.dropdowns["Combat Target"] or "Murderer"
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and Utils.isAlive(plr) then
+			local role = Utils.getPlayerRole(plr)
+			local shouldExpand = (targetMode == "All")
+				or (targetMode == "Murderer" and role == "Murderer")
+				or (targetMode == "Sheriff" and role == "Sheriff")
+			local char, _, root = Utils.getCharacter(plr)
+			if shouldExpand and char and root then
+				local baseSz = Vector3.new(2, 2, 1)
+				setPartHitboxState(root, baseSz * mult, 0.72, false, State.hitboxSavedParts)
+				local head = char:FindFirstChild("Head")
+				if head and head:IsA("BasePart") then
+					setPartHitboxState(head, Vector3.new(1.2, 1.2, 1.2) * math.clamp(mult * 0.75, 1, 3.5), 0.78, false, State.hitboxSavedParts)
+				end
+			end
+		end
+	end
+end
+
+function Extensions.updateKnifeReach()
+	local enabled = State.functions["Knife Reach"] == true
+	local knife = Utils.findTool(LocalPlayer, "Knife")
+	if not enabled or not knife then
+		restoreSavedParts(State.knifeSavedParts)
+		return
+	end
+	local reach = math.clamp(State.sliders["Knife Reach"] or 12, 3, 28)
+	local handle = knife:FindFirstChild("Handle")
+	if handle and handle:IsA("BasePart") then
+		setPartHitboxState(handle, Vector3.new(1.2, 1.2, reach), 0.55, false, State.knifeSavedParts)
+	end
+	for _, p in ipairs(knife:GetDescendants()) do
+		if p:IsA("BasePart") and p ~= handle then
+			setPartHitboxState(p, Vector3.new(1.1, 1.1, reach * 0.85), 0.65, false, State.knifeSavedParts)
+		end
+	end
+end
+
+function Extensions.stepKillAura(now)
+	if not State.functions["Kill Aura"] then
+		return
+	end
+	if not Features.isInActiveRound() then
+		return
+	end
+	local knife = Utils.findTool(LocalPlayer, "Knife")
+	if not knife then
+		return
+	end
+	local char, _, myRoot = Utils.getCharacter(LocalPlayer)
+	if not myRoot then
+		return
+	end
+	local range = State.sliders["Kill Aura Range"] or 16
+	if now < State.cooldowns.knifeAura then
+		return
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and Utils.isAlive(plr) then
+			local _, _, tRoot = Utils.getCharacter(plr)
+			if tRoot and (tRoot.Position - myRoot.Position).Magnitude <= range then
+				State.cooldowns.knifeAura = now + 0.14
+				local equipped = Utils.equipToolSafe(knife)
+				if equipped then
+					pcall(function()
+						equipped:Activate()
+					end)
+					for _, rem in ipairs(equipped:GetDescendants()) do
+						if rem:IsA("RemoteEvent") then
+							pcall(function()
+								rem:FireServer(tRoot.Position, tRoot)
+							end)
+						end
+					end
+				end
+				break
+			end
+		end
+	end
+end
+
+function Extensions.stepKnifeAuraThrow(now)
+	if not State.functions["Knife Aura"] then
+		return
+	end
+	if not Features.isInActiveRound() then
+		return
+	end
+	local knife = Utils.findTool(LocalPlayer, "Knife")
+	if not knife or not Utils.isAlive(LocalPlayer) then
+		return
+	end
+	local _, _, myRoot = Utils.getCharacter(LocalPlayer)
+	if not myRoot then
+		return
+	end
+	local radius = State.sliders["Aura Radius"] or 12
+	if now < State.cooldowns.knifeThrow then
+		return
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and Utils.isAlive(plr) then
+			local _, _, tRoot = Utils.getCharacter(plr)
+			if tRoot and (tRoot.Position - myRoot.Position).Magnitude <= radius then
+				State.cooldowns.knifeThrow = now + 0.28
+				local equipped = Utils.equipToolSafe(knife)
+				if equipped then
+					for _, rem in ipairs(equipped:GetDescendants()) do
+						if rem:IsA("RemoteEvent") then
+							local low = string.lower(rem.Name)
+							if string.find(low, "throw", 1, true) or string.find(low, "slash", 1, true) or string.find(low, "hit", 1, true) then
+								pcall(function()
+									rem:FireServer(tRoot.Position)
+								end)
+							end
+						end
+					end
+				end
+				break
+			end
+		end
+	end
+end
+
+function Extensions.stepAutoKnifeThrow(now)
+	if not State.functions["Auto Knife Throw"] then
+		return
+	end
+	if not Features.isInActiveRound() then
+		return
+	end
+	if now < State.cooldowns.knifeThrow then
+		return
+	end
+	local knife = Utils.findTool(LocalPlayer, "Knife")
+	if not knife then
+		return
+	end
+	local char, _, myRoot = Utils.getCharacter(LocalPlayer)
+	if not myRoot then
+		return
+	end
+	local maxRange = State.sliders["Throw Range"] or 65
+	local targetPlr = (State.round.sheriff and Utils.isAlive(State.round.sheriff)) and State.round.sheriff or select(1, findAimTarget("All", 9999))
+	if not targetPlr or not Utils.isAlive(targetPlr) then
+		return
+	end
+	local tChar, _, tRoot = Utils.getCharacter(targetPlr)
+	local tHead = tChar and (tChar:FindFirstChild("Head") or tRoot)
+	if not tHead then
+		return
+	end
+	local dist = (tHead.Position - myRoot.Position).Magnitude
+	if dist > maxRange then
+		return
+	end
+	local losHit = Utils.raycast(myRoot.Position + Vector3.new(0, 1.5, 0), tHead.Position - (myRoot.Position + Vector3.new(0, 1.5, 0)), { char, tChar })
+	if losHit then
+		return
+	end
+	State.cooldowns.knifeThrow = now + 0.45
+	local equipped = Utils.equipToolSafe(knife)
+	local cam = workspace.CurrentCamera
+	if equipped and cam then
+		local oldCF = cam.CFrame
+		cam.CFrame = CFrame.lookAt(cam.CFrame.Position, tHead.Position)
+		pcall(function()
+			equipped:Activate()
+		end)
+		for _, rem in ipairs(equipped:GetDescendants()) do
+			if rem:IsA("RemoteEvent") then
+				pcall(function()
+					rem:FireServer(tHead.Position, CFrame.lookAt(myRoot.Position, tHead.Position))
+				end)
+			end
+		end
+		task.wait(0.03)
+		cam.CFrame = oldCF
+	end
+end
+
+function Extensions.stepAutoFlingMurderer(now)
+	if not State.functions["Auto Fling Murderer"] and not State.functions["Fling Murderer"] then
+		return
+	end
+	if not Features.isInActiveRound() then
+		return
+	end
+	local murd = State.round.murderer
+	if not murd or murd == LocalPlayer or not Utils.isAlive(murd) then
+		return
+	end
+	local _, _, myRoot = Utils.getCharacter(LocalPlayer)
+	local _, _, mRoot = Utils.getCharacter(murd)
+	if not myRoot or not mRoot then
+		return
+	end
+	local radius = State.functions["Auto Fling Murderer"] and (State.sliders["Auto Fling Radius"] or 10) or 35
+	if (mRoot.Position - myRoot.Position).Magnitude <= radius and now >= State.cooldowns.escape then
+		State.cooldowns.escape = now + 0.65
+		Features.applyFling(murd)
+	end
+end
+
+function Extensions.stepFlingSheriff(now)
+	if not State.functions["Fling Sheriff"] then
+		return
+	end
+	if not Features.isInActiveRound() then
+		return
+	end
+	local sher = State.round.sheriff
+	if not sher or sher == LocalPlayer or not Utils.isAlive(sher) then
+		return
+	end
+	local _, _, myRoot = Utils.getCharacter(LocalPlayer)
+	local _, _, sRoot = Utils.getCharacter(sher)
+	if not myRoot or not sRoot then
+		return
+	end
+	if (sRoot.Position - myRoot.Position).Magnitude <= 35 and now >= State.cooldowns.escape then
+		State.cooldowns.escape = now + 0.65
+		Features.applyFling(sher)
+	end
+end
+
+function Extensions.stepTouchFling(now)
+	if not State.functions["Touch Fling"] then
+		return
+	end
+	if not Utils.isAlive(LocalPlayer) then
+		return
+	end
+	local _, _, myRoot = Utils.getCharacter(LocalPlayer)
+	if not myRoot or now < State.cooldowns.escape then
+		return
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and Utils.isAlive(plr) then
+			local _, _, pRoot = Utils.getCharacter(plr)
+			if pRoot and (pRoot.Position - myRoot.Position).Magnitude <= 5.5 then
+				State.cooldowns.escape = now + 0.45
+				Features.applyFling(plr)
+				break
+			end
+		end
+	end
+end
+
+function Extensions.stepAutoShootMurderer(now)
+	local autoInno = State.functions["Auto Shoot Murderer (Innocent)"] == true
+	local autoSher = State.functions["Auto Shoot Murderer"] == true
+	if not autoInno and not autoSher then
+		return
+	end
+	if not Features.isInActiveRound() then
+		return
+	end
+	local murd = State.round.murderer
+	if not murd or not Utils.isAlive(murd) then
+		return
+	end
+	local gun = Utils.findTool(LocalPlayer, "Gun") or Utils.findTool(LocalPlayer, "Revolver")
+	if not gun then
+		return
+	end
+	local char, _, myRoot = Utils.getCharacter(LocalPlayer)
+	local mChar, _, mRoot = Utils.getCharacter(murd)
+	local mHead = mChar and (mChar:FindFirstChild("Head") or mRoot)
+	if not myRoot or not mHead then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local fovLimit = State.sliders["Auto Shoot FOV"] or 130
+	local vp = cam.ViewportSize
+	local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+	local sp, onScreen = cam:WorldToViewportPoint(mHead.Position)
+	if not onScreen or sp.Z <= 0 then
+		return
+	end
+	if (Vector2.new(sp.X, sp.Y) - center).Magnitude > fovLimit then
+		return
+	end
+	local hit = Utils.raycast(cam.CFrame.Position, mHead.Position - cam.CFrame.Position, { char, mChar })
+	if hit and hit.Instance and not hit.Instance:IsDescendantOf(mChar) then
+		return
+	end
+	if now < State.cooldowns.parry then
+		return
+	end
+	State.cooldowns.parry = now + 0.25
+	local equipped = Utils.equipToolSafe(gun)
+	if equipped then
+		local oldCF = cam.CFrame
+		cam.CFrame = CFrame.lookAt(cam.CFrame.Position, mHead.Position)
+		pcall(function()
+			equipped:Activate()
+		end)
+		task.wait(0.03)
+		cam.CFrame = oldCF
+	end
+end
+
+function Extensions.stepAutoParry(now)
+	local parryInno = State.functions["Auto Parry (Innocent)"] == true
+	local parrySher = State.functions["Auto Parry"] == true
+	if not parryInno and not parrySher then
+		return
+	end
+	if not Features.isInActiveRound() then
+		return
+	end
+	if now < State.cooldowns.parry then
+		return
+	end
+	local murd = State.round.murderer
+	if not murd or not Utils.isAlive(murd) then
+		return
+	end
+	local _, _, myRoot = Utils.getCharacter(LocalPlayer)
+	local _, _, mRoot = Utils.getCharacter(murd)
+	if not myRoot or not mRoot then
+		return
+	end
+	local dist = (mRoot.Position - myRoot.Position).Magnitude
+	local hasKnife = Utils.hasTool(murd, "Knife")
+	if dist <= 13 and hasKnife then
+		State.cooldowns.parry = now + 0.35
+		local gun = Utils.findTool(LocalPlayer, "Gun") or Utils.findTool(LocalPlayer, "Revolver")
+		local knife = Utils.findTool(LocalPlayer, "Knife")
+		local cam = workspace.CurrentCamera
+		local mChar = murd.Character
+		local mHead = mChar and (mChar:FindFirstChild("Head") or mRoot)
+		if gun and mHead and cam then
+			local eq = Utils.equipToolSafe(gun)
+			if eq then
+				local oldCF = cam.CFrame
+				cam.CFrame = CFrame.lookAt(cam.CFrame.Position, mHead.Position)
+				pcall(function() eq:Activate() end)
+				task.wait(0.03)
+				cam.CFrame = oldCF
+			end
+		elseif knife then
+			local eq = Utils.equipToolSafe(knife)
+			if eq then
+				pcall(function() eq:Activate() end)
+			end
+		end
+	end
+end
+
+function Extensions.stepAutoDodgeAndEscape(now)
+	if not Features.isInActiveRound() then
+		return
+	end
+	local murd = State.round.murderer
+	if not murd or murd == LocalPlayer or not Utils.isAlive(murd) then
+		return
+	end
+	local char, hum, myRoot = Utils.getCharacter(LocalPlayer)
+	local _, _, mRoot = Utils.getCharacter(murd)
+	if not char or not hum or not myRoot or not mRoot then
+		return
+	end
+
+	local delta = myRoot.Position - mRoot.Position
+	local dist = delta.Magnitude
+	local flatDir = Vector3.new(delta.X, 0, delta.Z)
+	if flatDir.Magnitude < 0.01 then
+		flatDir = Vector3.new(1, 0, 0)
+	else
+		flatDir = flatDir.Unit
+	end
+
+	if State.functions["Auto Dodge"] and dist <= 15 and now >= State.cooldowns.dodge then
+		State.cooldowns.dodge = now + 0.35
+		local perp = Vector3.new(-flatDir.Z, 0, flatDir.X)
+		local sidestep = (flatDir * 0.65 + perp * 0.75).Unit
+		local dest = myRoot.Position + sidestep * 9
+		local wallHit = Utils.raycast(myRoot.Position + Vector3.new(0, 1.5, 0), sidestep * 9, { char })
+		if wallHit then
+			dest = wallHit.Position - sidestep * 2
+		end
+		if Utils.isValidWorldPosition(dest) then
+			myRoot.AssemblyLinearVelocity = Vector3.zero
+			myRoot.CFrame = CFrame.new(dest.X, myRoot.Position.Y, dest.Z)
+			if hum:GetState() ~= Enum.HumanoidStateType.Jumping then
+				hum:ChangeState(Enum.HumanoidStateType.Jumping)
+			end
+		end
+	end
+
+	if State.functions["Auto Escape"] and dist <= 22 and now >= State.cooldowns.escape then
+		State.cooldowns.escape = now + 0.5
+		State.cooldowns.escapeSpeedOverride = now + 0.65
+		hum.WalkSpeed = math.max(hum.WalkSpeed, 42)
+		hum:Move(flatDir, false)
+		if dist <= 11 then
+			local safeDest = myRoot.Position + flatDir * 16 + Vector3.new(0, 2, 0)
+			local hit = Utils.raycast(myRoot.Position + Vector3.new(0, 2, 0), flatDir * 16, { char })
+			if hit then
+				safeDest = hit.Position - flatDir * 2.5 + Vector3.new(0, 2, 0)
+			end
+			if Utils.isValidWorldPosition(safeDest) then
+				myRoot.CFrame = CFrame.new(safeDest)
+			end
+		end
+	end
+end
+
+function Extensions.stepAlertsAndSpectate(now)
+	local char, _, myRoot = Utils.getCharacter(LocalPlayer)
+	if State.functions["Murderer Proximity Alert"] and Features.isInActiveRound() and myRoot and State.round.murderer and Utils.isAlive(State.round.murderer) then
+		local _, _, mRoot = Utils.getCharacter(State.round.murderer)
+		if mRoot then
+			local d = (mRoot.Position - myRoot.Position).Magnitude
+			if d <= 20 and now >= State.cooldowns.gunWarn then
+				State.cooldowns.gunWarn = now + 3.0
+				UI.notify(string.format("⚠️ Murderer рядом (%d studs)!", math.floor(d)), Config.colors.red, 2.4)
+			end
+		end
+	end
+
+	if State.functions["Gun Drop Alert"] and Features.isInActiveRound() then
+		local _, dropPart = Utils.findDroppedGun()
+		if dropPart and not State.gunAlertShown then
+			State.gunAlertShown = true
+			UI.notify("🔫 Пистолет выпал на карту!", Config.colors.blue, 3.0)
+		elseif not dropPart then
+			State.gunAlertShown = false
+		end
+	end
+
+	if State.functions["Sound ESP"] and now >= State.cooldowns.sound then
+		State.cooldowns.sound = now + 0.65
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= LocalPlayer and Utils.isAlive(plr) then
+				local _, pHum, pRoot = Utils.getCharacter(plr)
+				if pHum and pRoot and pHum.MoveDirection.Magnitude > 0.15 then
+					local role = Utils.getPlayerRole(plr)
+					if role == "Murderer" or role == "Sheriff" then
+						local dist = myRoot and math.floor((pRoot.Position - myRoot.Position).Magnitude) or 0
+						UI.notify(string.format("🔊 Шаги [%s] %s (%d st)", role, plr.Name, dist), Utils.getRoleColor(role), 1.4)
+						break
+					end
+				end
+			end
+		end
+	end
+
+	if State.functions["Spectate"] and not Utils.isAlive(LocalPlayer) then
+		local cam = workspace.CurrentCamera
+		local target = (State.round.murderer and Utils.isAlive(State.round.murderer)) and State.round.murderer
+			or ((State.round.sheriff and Utils.isAlive(State.round.sheriff)) and State.round.sheriff or nil)
+		if cam and target then
+			local _, _, tRoot = Utils.getCharacter(target)
+			if tRoot then
+				cam.CameraType = Enum.CameraType.Scriptable
+				cam.CFrame = CFrame.lookAt(tRoot.Position + Vector3.new(0, 4, 8), tRoot.Position)
+			end
+		end
+	elseif workspace.CurrentCamera and workspace.CurrentCamera.CameraType == Enum.CameraType.Scriptable and not State.functions["Fly"] then
+		workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+	end
+end
+
+function Extensions.bindPlayerLifecycleHooks()
+	Utils.bindConn("plr_added_hook", Players.PlayerAdded, function(plr)
+		Features.pushKillFeed("➕ Вошёл: " .. plr.Name)
+		task.delay(0.5, function()
+			if State.loaded then
+				Features.updateESP()
+			end
+		end)
+	end)
+
+	Utils.bindConn("plr_removing_hook", Players.PlayerRemoving, function(plr)
+		Features.pushKillFeed("➖ Вышел: " .. plr.Name)
+		if State.round.murderer == plr then
+			State.round.murderer = nil
+		end
+		if State.round.sheriff == plr then
+			State.round.sheriff = nil
+		end
+		if State.round.lockedTarget == plr then
+			State.round.lockedTarget = nil
+		end
+		local hlKey = "plr_hl_" .. plr.UserId
+		local bbKey = "plr_bb_" .. plr.UserId
+		local tagKey = "role_tag_" .. plr.UserId
+		if State.highlights[hlKey] then
+			pcall(function() State.highlights[hlKey]:Destroy() end)
+			State.highlights[hlKey] = nil
+		end
+		if State.billboards[bbKey] then
+			pcall(function() State.billboards[bbKey]:Destroy() end)
+			State.billboards[bbKey] = nil
+		end
+		if State.billboards[tagKey] then
+			pcall(function() State.billboards[tagKey]:Destroy() end)
+			State.billboards[tagKey] = nil
+		end
+	end)
+
+	for _, existing in ipairs(Players:GetPlayers()) do
+		Utils.bindConn("char_hook_" .. existing.UserId, existing.CharacterAdded, function(char)
+			local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+			if hum then
+				Utils.bindConn("died_hook_" .. existing.UserId, hum.Died, function()
+					local role = Utils.getPlayerRole(existing)
+					Features.pushKillFeed(string.format("💀 %s [%s] выбыл", existing.Name, role))
+					if existing == LocalPlayer then
+						restoreSavedParts(State.hitboxSavedParts)
+						restoreSavedParts(State.knifeSavedParts)
+					end
+				end)
+			end
+		end)
+		if existing.Character then
+			local hum = existing.Character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				Utils.bindConn("died_hook_" .. existing.UserId, hum.Died, function()
+					local role = Utils.getPlayerRole(existing)
+					Features.pushKillFeed(string.format("💀 %s [%s] выбыл", existing.Name, role))
+				end)
+			end
+		end
+	end
+end
+
+function Extensions.bindViewportResize()
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	Utils.bindConn("viewport_size_changed", cam:GetPropertyChangedSignal("ViewportSize"), function()
+		local vp = cam.ViewportSize
+		local pSz = Layout.computePanelSize(vp)
+		local sideW = Layout.computeSidebarWidth(pSz.X)
+		local rSz = Layout.computeRadarSize(vp)
+
+		if State.ui.mainPanel then
+			State.ui.mainPanel.Size = UDim2.fromOffset(pSz.X, pSz.Y)
+			if not State.menuOpen then
+				State.ui.mainPanel.Position = UDim2.new(0.5, -math.floor(pSz.X * 0.5), 0.5, -math.floor(pSz.Y * 0.5))
+			end
+			local sidebar = State.ui.mainPanel:FindFirstChild("Sidebar")
+			local contentArea = State.ui.mainPanel:FindFirstChild("ContentArea")
+			if sidebar and sidebar:IsA("ScrollingFrame") then
+				sidebar.Size = UDim2.new(0, sideW, 1, -46)
+			end
+			if contentArea and contentArea:IsA("Frame") then
+				contentArea.Size = UDim2.new(1, -(sideW + 18), 1, -46)
+				contentArea.Position = UDim2.fromOffset(sideW + 12, 42)
+			end
+		end
+
+		if State.ui.radarHud then
+			State.ui.radarHud.Size = UDim2.fromOffset(rSz, rSz)
+			State.ui.radarHud.Position = UDim2.new(1, -(rSz + 14), 1, -(rSz + 14))
+			local rc = State.ui.radarHud:FindFirstChildOfClass("UICorner")
+			if rc then
+				rc.CornerRadius = UDim.new(0, math.floor(rSz * 0.5))
+			end
+		end
+	end)
+end
+
+function Extensions.runHeartbeatExtensions(now)
+	Extensions.updateHitboxExpander()
+	Extensions.updateKnifeReach()
+	Extensions.stepKillAura(now)
+	Extensions.stepKnifeAuraThrow(now)
+	Extensions.stepAutoKnifeThrow(now)
+	Extensions.stepAutoFlingMurderer(now)
+	Extensions.stepFlingSheriff(now)
+	Extensions.stepTouchFling(now)
+	Extensions.stepAutoShootMurderer(now)
+	Extensions.stepAutoParry(now)
+	Extensions.stepAutoDodgeAndEscape(now)
+	Extensions.stepAlertsAndSpectate(now)
+end
+
+-- Интеграция расширений в главный цикл и инициализацию
+-- ============================================================================
+-- 10. РАСШИРЕННЫЕ БОЕВЫЕ, ЗАЩИТНЫЕ И СЕРВЕРНЫЕ МЕХАНИКИ (v13.2 CLEAN ENGINE)
+-- ============================================================================
+local Extensions = {}
+
+local function setPartHitboxState(part, sizeVec, transVal, canCollideVal, saveTable)
+	if not part or not part.Parent or not part:IsA("BasePart") then
+		return
+	end
+	if not saveTable[part] then
+		saveTable[part] = {
+			Size = part.Size,
+			Transparency = part.Transparency,
+			CanCollide = part.CanCollide,
+			Massless = part.Massless,
+		}
+	end
+	pcall(function()
+		part.Size = sizeVec
+		part.Transparency = transVal
+		part.CanCollide = canCollideVal
+		part.Massless = true
+	end)
+end
+
+local function restoreSavedParts(saveTable)
+	for part, saved in pairs(saveTable) do
+		if part and part.Parent and part:IsA("BasePart") then
+			pcall(function()
+				part.Size = saved.Size
+				part.Transparency = saved.Transparency
+				part.CanCollide = saved.CanCollide
+				part.Massless = saved.Massless
+			end)
+		end
+		saveTable[part] = nil
+	end
+end
+
+function Extensions.getSafeReturnCFrame(char, root)
+	if State.lastSafeCFrame and Utils.isValidWorldPosition(State.lastSafeCFrame.Position) and State.lastSafeCFrame.Position.Y > -40 then
+		return State.lastSafeCFrame
+	end
+	if root and Utils.isValidWorldPosition(root.Position) and root.Position.Y > -40 then
+		local groundHit = Utils.raycast(root.Position + Vector3.new(0, 2, 0), Vector3.new(0, -18, 0), { char })
+		if groundHit and Utils.isValidWorldPosition(groundHit.Position + Vector3.new(0, 3, 0)) then
+			return CFrame.new(groundHit.Position + Vector3.new(0, 3, 0))
+		end
+		return CFrame.new(root.Position.X, math.max(root.Position.Y, 5), root.Position.Z)
+	end
+	local center = Utils.getMapBounds()
+	return CFrame.new(center + Vector3.new(0, 12, 0))
+end
+
+function Extensions.updateHitboxExpander()
+	local enabled = State.functions["Hitbox Expander"] == true
+	if not enabled then
+		restoreSavedParts(State.hitboxSavedParts)
+		return
+	end
+	local mult = math.clamp(State.sliders["Hitbox Size"] or 2.5, 1.0, 6.0)
+	local targetMode = State.dropdowns["Combat Target"] or "Murderer"
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and Utils.isAlive(plr) then
+			local role = Utils.getPlayerRole(plr)
+			local shouldExpand = (targetMode == "All")
+				or (targetMode == "Murderer" and role == "Murderer")
+				or (targetMode == "Sheriff" and role == "Sheriff")
+			local char, _, root = Utils.getCharacter(plr)
+			if shouldExpand and char and root then
+				local baseSz = Vector3.new(2, 2, 1)
+				setPartHitboxState(root, baseSz * mult, 0.72, false, State.hitboxSavedParts)
+				local head = char:FindFirstChild("Head")
+				if head and head:IsA("BasePart") then
+					setPartHitboxState(head, Vector3.new(1.2, 1.2, 1.2) * math.clamp(mult * 0.75, 1, 3.5), 0.78, false, State.hitboxSavedParts)
+				end
+			end
+		end
+	end
+end
+
+function Extensions.updateKnifeReach()
+	local enabled = State.functions["Knife Reach"] == true
+	local knife = Utils.findTool(LocalPlayer, "Knife")
+	if not enabled or not knife then
+		restoreSavedParts(State.knifeSavedParts)
+		return
+	end
+	local reach = math.clamp(State.sliders["Knife Reach"] or 12, 3, 28)
+	local handle = knife:FindFirstChild("Handle")
+	if handle and handle:IsA("BasePart") then
+		setPartHitboxState(handle, Vector3.new(1.2, 1.2, reach), 0.55, false, State.knifeSavedParts)
+	end
+	for _, p in ipairs(knife:GetDescendants()) do
+		if p:IsA("BasePart") and p ~= handle then
+			setPartHitboxState(p, Vector3.new(1.1, 1.1, reach * 0.85), 0.65, false, State.knifeSavedParts)
+		end
+	end
+end
+
+function Extensions.stepKillAura(now)
+	if not State.functions["Kill Aura"] or not Features.isInActiveRound() then
+		return
+	end
+	local knife = Utils.findTool(LocalPlayer, "Knife")
+	if not knife then
+		return
+	end
+	local _, _, myRoot = Utils.getCharacter(LocalPlayer)
+	if not myRoot then
+		return
+	end
+	local range = State.sliders["Kill Aura Range"] or 16
+	if now < State.cooldowns.knifeAura then
+		return
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and Utils.isAlive(plr) then
+			local _, _, tRoot = Utils.getCharacter(plr)
+			if tRoot and (tRoot.Position - myRoot.Position).Magnitude <= range then
+				State.cooldowns.knifeAura = now + 0.14
+				local equipped = Utils.equipToolSafe(knife)
+				if equipped then
+					pcall(function()
+						equipped:Activate()
+					end)
+					for _, rem in ipairs(equipped:GetDescendants()) do
+						if rem:IsA("RemoteEvent") then
+							pcall(function()
+								rem:FireServer(tRoot.Position, tRoot)
+							end)
+						end
+					end
+				end
+				break
+			end
+		end
+	end
+end
+
+function Extensions.stepKnifeAuraThrow(now)
+	if not State.functions["Knife Aura"] or not Features.isInActiveRound() then
+		return
+	end
+	local knife = Utils.findTool(LocalPlayer, "Knife")
+	if not knife or not Utils.isAlive(LocalPlayer) then
+		return
+	end
+	local _, _, myRoot = Utils.getCharacter(LocalPlayer)
+	if not myRoot then
+		return
+	end
+	local radius = State.sliders["Aura Radius"] or 12
+	if now < State.cooldowns.knifeThrow then
+		return
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and Utils.isAlive(plr) then
+			local _, _, tRoot = Utils.getCharacter(plr)
+			if tRoot and (tRoot.Position - myRoot.Position).Magnitude <= radius then
+				State.cooldowns.knifeThrow = now + 0.28
+				local equipped = Utils.equipToolSafe(knife)
+				if equipped then
+					for _, rem in ipairs(equipped:GetDescendants()) do
+						if rem:IsA("RemoteEvent") then
+							local low = string.lower(rem.Name)
+							if string.find(low, "throw", 1, true) or string.find(low, "slash", 1, true) or string.find(low, "hit", 1, true) then
+								pcall(function()
+									rem:FireServer(tRoot.Position)
+								end)
+							end
+						end
+					end
+				end
+				break
+			end
+		end
+	end
+end
+
+function Extensions.stepAutoKnifeThrow(now)
+	if not State.functions["Auto Knife Throw"] or not Features.isInActiveRound() then
+		return
+	end
+	if now < State.cooldowns.knifeThrow then
+		return
+	end
+	local knife = Utils.findTool(LocalPlayer, "Knife")
+	if not knife then
+		return
+	end
+	local char, _, myRoot = Utils.getCharacter(LocalPlayer)
+	if not myRoot then
+		return
+	end
+	local maxRange = State.sliders["Throw Range"] or 65
+	local targetPlr = (State.round.sheriff and Utils.isAlive(State.round.sheriff)) and State.round.sheriff or select(1, findAimTarget("All", 9999))
+	if not targetPlr or not Utils.isAlive(targetPlr) then
+		return
+	end
+	local tChar, _, tRoot = Utils.getCharacter(targetPlr)
+	local tHead = tChar and (tChar:FindFirstChild("Head") or tRoot)
+	if not tHead then
+		return
+	end
+	local dist = (tHead.Position - myRoot.Position).Magnitude
+	if dist > maxRange then
+		return
+	end
+	local losHit = Utils.raycast(myRoot.Position + Vector3.new(0, 1.5, 0), tHead.Position - (myRoot.Position + Vector3.new(0, 1.5, 0)), { char, tChar })
+	if losHit then
+		return
+	end
+	State.cooldowns.knifeThrow = now + 0.45
+	local equipped = Utils.equipToolSafe(knife)
+	local cam = workspace.CurrentCamera
+	if equipped and cam then
+		local oldCF = cam.CFrame
+		cam.CFrame = CFrame.lookAt(cam.CFrame.Position, tHead.Position)
+		pcall(function()
+			equipped:Activate()
+		end)
+		for _, rem in ipairs(equipped:GetDescendants()) do
+			if rem:IsA("RemoteEvent") then
+				pcall(function()
+					rem:FireServer(tHead.Position, CFrame.lookAt(myRoot.Position, tHead.Position))
+				end)
+			end
+		end
+		task.wait(0.03)
+		cam.CFrame = oldCF
+	end
+end
+
+function Extensions.stepAutoFlingMurderer(now)
+	if not State.functions["Auto Fling Murderer"] and not State.functions["Fling Murderer"] then
+		return
+	end
+	if not Features.isInActiveRound() then
+		return
+	end
+	local murd = State.round.murderer
+	if not murd or murd == LocalPlayer or not Utils.isAlive(murd) then
+		return
+	end
+	local _, _, myRoot = Utils.getCharacter(LocalPlayer)
+	local _, _, mRoot = Utils.getCharacter(murd)
+	if not myRoot or not mRoot then
+		return
+	end
+	local radius = State.functions["Auto Fling Murderer"] and (State.sliders["Auto Fling Radius"] or 10) or 35
+	if (mRoot.Position - myRoot.Position).Magnitude <= radius and now >= State.cooldowns.escape then
+		State.cooldowns.escape = now + 0.65
+		Features.applyFling(murd)
+	end
+end
+
+function Extensions.stepFlingSheriff(now)
+	if not State.functions["Fling Sheriff"] or not Features.isInActiveRound() then
+		return
+	end
+	local sher = State.round.sheriff
+	if not sher or sher == LocalPlayer or not Utils.isAlive(sher) then
+		return
+	end
+	local _, _, myRoot = Utils.getCharacter(LocalPlayer)
+	local _, _, sRoot = Utils.getCharacter(sher)
+	if not myRoot or not sRoot then
+		return
+	end
+	if (sRoot.Position - myRoot.Position).Magnitude <= 35 and now >= State.cooldowns.escape then
+		State.cooldowns.escape = now + 0.65
+		Features.applyFling(sher)
+	end
+end
+
+function Extensions.stepTouchFling(now)
+	if not State.functions["Touch Fling"] or not Utils.isAlive(LocalPlayer) then
+		return
+	end
+	local _, _, myRoot = Utils.getCharacter(LocalPlayer)
+	if not myRoot or now < State.cooldowns.escape then
+		return
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and Utils.isAlive(plr) then
+			local _, _, pRoot = Utils.getCharacter(plr)
+			if pRoot and (pRoot.Position - myRoot.Position).Magnitude <= 5.5 then
+				State.cooldowns.escape = now + 0.45
+				Features.applyFling(plr)
+				break
+			end
+		end
+	end
+end
+
+function Extensions.stepAutoShootMurderer(now)
+	local autoInno = State.functions["Auto Shoot Murderer (Innocent)"] == true
+	local autoSher = State.functions["Auto Shoot Murderer"] == true
+	if (not autoInno and not autoSher) or not Features.isInActiveRound() then
+		return
+	end
+	local murd = State.round.murderer
+	if not murd or not Utils.isAlive(murd) then
+		return
+	end
+	local gun = Utils.findTool(LocalPlayer, "Gun") or Utils.findTool(LocalPlayer, "Revolver")
+	if not gun then
+		return
+	end
+	local char, _, myRoot = Utils.getCharacter(LocalPlayer)
+	local mChar, _, mRoot = Utils.getCharacter(murd)
+	local mHead = mChar and (mChar:FindFirstChild("Head") or mRoot)
+	if not myRoot or not mHead then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local fovLimit = State.sliders["Auto Shoot FOV"] or 130
+	local vp = cam.ViewportSize
+	local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+	local sp, onScreen = cam:WorldToViewportPoint(mHead.Position)
+	if not onScreen or sp.Z <= 0 then
+		return
+	end
+	if (Vector2.new(sp.X, sp.Y) - center).Magnitude > fovLimit then
+		return
+	end
+	local hit = Utils.raycast(cam.CFrame.Position, mHead.Position - cam.CFrame.Position, { char, mChar })
+	if hit and hit.Instance and not hit.Instance:IsDescendantOf(mChar) then
+		return
+	end
+	if now < State.cooldowns.parry then
+		return
+	end
+	State.cooldowns.parry = now + 0.25
+	local equipped = Utils.equipToolSafe(gun)
+	if equipped then
+		local oldCF = cam.CFrame
+		cam.CFrame = CFrame.lookAt(cam.CFrame.Position, mHead.Position)
+		pcall(function()
+			equipped:Activate()
+		end)
+		task.wait(0.03)
+		cam.CFrame = oldCF
+	end
+end
+
+function Extensions.stepAutoParry(now)
+	local parryInno = State.functions["Auto Parry (Innocent)"] == true
+	local parrySher = State.functions["Auto Parry"] == true
+	if (not parryInno and not parrySher) or not Features.isInActiveRound() or now < State.cooldowns.parry then
+		return
+	end
+	local murd = State.round.murderer
+	if not murd or not Utils.isAlive(murd) then
+		return
+	end
+	local _, _, myRoot = Utils.getCharacter(LocalPlayer)
+	local _, _, mRoot = Utils.getCharacter(murd)
+	if not myRoot or not mRoot then
+		return
+	end
+	local dist = (mRoot.Position - myRoot.Position).Magnitude
+	local hasKnife = Utils.hasTool(murd, "Knife")
+	if dist <= 13 and hasKnife then
+		State.cooldowns.parry = now + 0.35
+		local gun = Utils.findTool(LocalPlayer, "Gun") or Utils.findTool(LocalPlayer, "Revolver")
+		local knife = Utils.findTool(LocalPlayer, "Knife")
+		local cam = workspace.CurrentCamera
+		local mChar = murd.Character
+		local mHead = mChar and (mChar:FindFirstChild("Head") or mRoot)
+		if gun and mHead and cam then
+			local eq = Utils.equipToolSafe(gun)
+			if eq then
+				local oldCF = cam.CFrame
+				cam.CFrame = CFrame.lookAt(cam.CFrame.Position, mHead.Position)
+				pcall(function() eq:Activate() end)
+				task.wait(0.03)
+				cam.CFrame = oldCF
+			end
+		elseif knife then
+			local eq = Utils.equipToolSafe(knife)
+			if eq then
+				pcall(function() eq:Activate() end)
+			end
+		end
+	end
+end
+
+function Extensions.stepAutoDodgeAndEscape(now)
+	if not Features.isInActiveRound() then
+		return
+	end
+	local murd = State.round.murderer
+	if not murd or murd == LocalPlayer or not Utils.isAlive(murd) then
+		return
+	end
+	local char, hum, myRoot = Utils.getCharacter(LocalPlayer)
+	local _, _, mRoot = Utils.getCharacter(murd)
+	if not char or not hum or not myRoot or not mRoot then
+		return
+	end
+
+	local delta = myRoot.Position - mRoot.Position
+	local dist = delta.Magnitude
+	local flatDir = Vector3.new(delta.X, 0, delta.Z)
+	if flatDir.Magnitude < 0.01 then
+		flatDir = Vector3.new(1, 0, 0)
+	else
+		flatDir = flatDir.Unit
+	end
+
+	if State.functions["Auto Dodge"] and dist <= 15 and now >= State.cooldowns.dodge then
+		State.cooldowns.dodge = now + 0.35
+		local perp = Vector3.new(-flatDir.Z, 0, flatDir.X)
+		local sidestep = (flatDir * 0.65 + perp * 0.75).Unit
+		local dest = myRoot.Position + sidestep * 9
+		local wallHit = Utils.raycast(myRoot.Position + Vector3.new(0, 1.5, 0), sidestep * 9, { char })
+		if wallHit then
+			dest = wallHit.Position - sidestep * 2
+		end
+		if Utils.isValidWorldPosition(dest) then
+			myRoot.AssemblyLinearVelocity = Vector3.zero
+			myRoot.CFrame = CFrame.new(dest.X, myRoot.Position.Y, dest.Z)
+			if hum:GetState() ~= Enum.HumanoidStateType.Jumping then
+				hum:ChangeState(Enum.HumanoidStateType.Jumping)
+			end
+		end
+	end
+
+	if State.functions["Auto Escape"] and dist <= 22 and now >= State.cooldowns.escape then
+		State.cooldowns.escape = now + 0.5
+		State.cooldowns.escapeSpeedOverride = now + 0.65
+		hum.WalkSpeed = math.max(hum.WalkSpeed, 42)
+		hum:Move(flatDir, false)
+		if dist <= 11 then
+			local safeDest = myRoot.Position + flatDir * 16 + Vector3.new(0, 2, 0)
+			local hit = Utils.raycast(myRoot.Position + Vector3.new(0, 2, 0), flatDir * 16, { char })
+			if hit then
+				safeDest = hit.Position - flatDir * 2.5 + Vector3.new(0, 2, 0)
+			end
+			if Utils.isValidWorldPosition(safeDest) then
+				myRoot.CFrame = CFrame.new(safeDest)
+			end
+		end
+	end
+end
+
+function Extensions.stepAlertsAndSpectate(now)
+	local _, _, myRoot = Utils.getCharacter(LocalPlayer)
+	if State.functions["Murderer Proximity Alert"] and Features.isInActiveRound() and myRoot and State.round.murderer and Utils.isAlive(State.round.murderer) then
+		local _, _, mRoot = Utils.getCharacter(State.round.murderer)
+		if mRoot then
+			local d = (mRoot.Position - myRoot.Position).Magnitude
+			if d <= 20 and now >= State.cooldowns.gunWarn then
+				State.cooldowns.gunWarn = now + 3.0
+				UI.notify(string.format("⚠️ Murderer рядом (%d studs)!", math.floor(d)), Config.colors.red, 2.4)
+			end
+		end
+	end
+
+	if State.functions["Gun Drop Alert"] and Features.isInActiveRound() then
+		local _, dropPart = Utils.findDroppedGun()
+		if dropPart and not State.gunAlertShown then
+			State.gunAlertShown = true
+			UI.notify("🔫 Пистолет выпал на карту!", Config.colors.blue, 3.0)
+		elseif not dropPart then
+			State.gunAlertShown = false
+		end
+	end
+
+	if State.functions["Sound ESP"] and now >= State.cooldowns.sound then
+		State.cooldowns.sound = now + 0.65
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= LocalPlayer and Utils.isAlive(plr) then
+				local _, pHum, pRoot = Utils.getCharacter(plr)
+				if pHum and pRoot and pHum.MoveDirection.Magnitude > 0.15 then
+					local role = Utils.getPlayerRole(plr)
+					if role == "Murderer" or role == "Sheriff" then
+						local dist = myRoot and math.floor((pRoot.Position - myRoot.Position).Magnitude) or 0
+						UI.notify(string.format("🔊 Шаги [%s] %s (%d st)", role, plr.Name, dist), Utils.getRoleColor(role), 1.4)
+						break
+					end
+				end
+			end
+		end
+	end
+
+	if State.functions["Spectate"] and not Utils.isAlive(LocalPlayer) then
+		local cam = workspace.CurrentCamera
+		local target = (State.round.murderer and Utils.isAlive(State.round.murderer)) and State.round.murderer
+			or ((State.round.sheriff and Utils.isAlive(State.round.sheriff)) and State.round.sheriff or nil)
+		if cam and target then
+			local _, _, tRoot = Utils.getCharacter(target)
+			if tRoot then
+				cam.CameraType = Enum.CameraType.Scriptable
+				cam.CFrame = CFrame.lookAt(tRoot.Position + Vector3.new(0, 4, 8), tRoot.Position)
+			end
+		end
+	elseif workspace.CurrentCamera and workspace.CurrentCamera.CameraType == Enum.CameraType.Scriptable and not State.functions["Fly"] then
+		workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+	end
+end
+
+function Extensions.bindPlayerLifecycleHooks()
+	Utils.bindConn("plr_added_hook", Players.PlayerAdded, function(plr)
+		Features.pushKillFeed("➕ Вошёл: " .. plr.Name)
+		task.delay(0.5, function()
+			if State.loaded then
+				Features.updateESP()
+			end
+		end)
+	end)
+
+	Utils.bindConn("plr_removing_hook", Players.PlayerRemoving, function(plr)
+		Features.pushKillFeed("➖ Вышел: " .. plr.Name)
+		if State.round.murderer == plr then
+			State.round.murderer = nil
+		end
+		if State.round.sheriff == plr then
+			State.round.sheriff = nil
+		end
+		if State.round.lockedTarget == plr then
+			State.round.lockedTarget = nil
+		end
+		local hlKey = "plr_hl_" .. plr.UserId
+		local bbKey = "plr_bb_" .. plr.UserId
+		local tagKey = "role_tag_" .. plr.UserId
+		if State.highlights[hlKey] then
+			pcall(function() State.highlights[hlKey]:Destroy() end)
+			State.highlights[hlKey] = nil
+		end
+		if State.billboards[bbKey] then
+			pcall(function() State.billboards[bbKey]:Destroy() end)
+			State.billboards[bbKey] = nil
+		end
+		if State.billboards[tagKey] then
+			pcall(function() State.billboards[tagKey]:Destroy() end)
+			State.billboards[tagKey] = nil
+		end
+	end)
+
+	for _, existing in ipairs(Players:GetPlayers()) do
+		Utils.bindConn("char_hook_" .. existing.UserId, existing.CharacterAdded, function(char)
+			local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+			if hum then
+				Utils.bindConn("died_hook_" .. existing.UserId, hum.Died, function()
+					local role = Utils.getPlayerRole(existing)
+					Features.pushKillFeed(string.format("💀 %s [%s] выбыл", existing.Name, role))
+					if existing == LocalPlayer then
+						restoreSavedParts(State.hitboxSavedParts)
+						restoreSavedParts(State.knifeSavedParts)
+					end
+				end)
+			end
+		end)
+		if existing.Character then
+			local hum = existing.Character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				Utils.bindConn("died_hook_" .. existing.UserId, hum.Died, function()
+					local role = Utils.getPlayerRole(existing)
+					Features.pushKillFeed(string.format("💀 %s [%s] выбыл", existing.Name, role))
+				end)
+			end
+		end
+	end
+end
+
+function Extensions.bindViewportResize()
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	Utils.bindConn("viewport_size_changed", cam:GetPropertyChangedSignal("ViewportSize"), function()
+		local vp = cam.ViewportSize
+		local pSz = Layout.computePanelSize(vp)
+		local sideW = Layout.computeSidebarWidth(pSz.X)
+		local rSz = Layout.computeRadarSize(vp)
+
+		if State.ui.mainPanel then
+			State.ui.mainPanel.Size = UDim2.fromOffset(pSz.X, pSz.Y)
+			if not State.menuOpen then
+				State.ui.mainPanel.Position = UDim2.new(0.5, -math.floor(pSz.X * 0.5), 0.5, -math.floor(pSz.Y * 0.5))
+			end
+			local sidebar = State.ui.mainPanel:FindFirstChild("Sidebar")
+			local contentArea = State.ui.mainPanel:FindFirstChild("ContentArea")
+			if sidebar and sidebar:IsA("ScrollingFrame") then
+				sidebar.Size = UDim2.new(0, sideW, 1, -46)
+			end
+			if contentArea and contentArea:IsA("Frame") then
+				contentArea.Size = UDim2.new(1, -(sideW + 18), 1, -46)
+				contentArea.Position = UDim2.fromOffset(sideW + 12, 42)
+			end
+		end
+
+		if State.ui.radarHud then
+			State.ui.radarHud.Size = UDim2.fromOffset(rSz, rSz)
+			State.ui.radarHud.Position = UDim2.new(1, -(rSz + 14), 1, -(rSz + 14))
+			local rc = State.ui.radarHud:FindFirstChildOfClass("UICorner")
+			if rc then
+				rc.CornerRadius = UDim.new(0, math.floor(rSz * 0.5))
+			end
+		end
+	end)
+end
+
+function Extensions.runHeartbeatExtensions(now)
+	Extensions.updateHitboxExpander()
+	Extensions.updateKnifeReach()
+	Extensions.stepKillAura(now)
+	Extensions.stepKnifeAuraThrow(now)
+	Extensions.stepAutoKnifeThrow(now)
+	Extensions.stepAutoFlingMurderer(now)
+	Extensions.stepFlingSheriff(now)
+	Extensions.stepTouchFling(now)
+	Extensions.stepAutoShootMurderer(now)
+	Extensions.stepAutoParry(now)
+	Extensions.stepAutoDodgeAndEscape(now)
+	Extensions.stepAlertsAndSpectate(now)
+end
+
+-- Профиль пресетов безопасности для мобильного экзекутора (Mobile Safe / Balanced / Aggressive)
+local PRESET_CONFIGS = {
+	MobileSafe = {
+		["ESP"] = true,
+		["Role Tags ESP"] = true,
+		["Tracers ESP"] = false,
+		["Coin ESP"] = false,
+		["Gun/Knife ESP"] = true,
+		["FPS Boost"] = true,
+		["Auto Safe Re-Anchor"] = true,
+		["Anti-Void"] = true,
+		["Anti-Fling"] = true,
+		["Kill Aura"] = false,
+		["Auto Knife Throw"] = false,
+		["Touch Fling"] = false,
+	},
+	Balanced = {
+		["ESP"] = true,
+		["Role Tags ESP"] = true,
+		["Tracers ESP"] = true,
+		["Gun/Knife ESP"] = true,
+		["FPS Boost"] = false,
+		["Auto Safe Re-Anchor"] = true,
+		["Anti-Void"] = true,
+		["Anti-Fling"] = true,
+		["Murderer Proximity Alert"] = true,
+		["Gun Drop Alert"] = true,
+	},
+	Aggressive = {
+		["ESP"] = true,
+		["Role Tags ESP"] = true,
+		["Tracers ESP"] = true,
+		["Gun/Knife ESP"] = true,
+		["Auto Safe Re-Anchor"] = true,
+		["Anti-Void"] = true,
+		["Anti-Fling"] = true,
+		["Auto Get Gun"] = true,
+		["Kill Aura"] = true,
+		["Auto Shoot Murderer"] = true,
+	},
+}
+
+function Extensions.applyPreset(presetName)
+	local cfg = PRESET_CONFIGS[presetName]
+	if not cfg then
+		return
+	end
+	for featName, val in pairs(cfg) do
+		if State.functions[featName] ~= nil then
+			State.functions[featName] = val
+			local setter = State.ui.toggleSetters[featName]
+			if setter then
+				setter(val)
+			end
+		end
+	end
+	if presetName == "MobileSafe" then
+		Utils.clearVisualMap(State.tracers)
+		if State.savedGlobalShadows == nil then
+			State.savedGlobalShadows = Lighting.GlobalShadows
+		end
+		Lighting.GlobalShadows = false
+	elseif presetName == "Aggressive" then
+		UI.notify("⚔️ Активирован пресет Aggressive", Config.colors.red, 2.2)
+		return
+	end
+	UI.notify("🛡️ Активирован пресет " .. tostring(presetName), Config.colors.iceBlue, 2.2)
+end
+
+-- Очистка всех модификаций хитбоксов, ножа, эмоций и полёта при выгрузке/смене персонажа
+function Extensions.cleanupAllCharacterMods()
+	restoreSavedParts(State.hitboxSavedParts)
+	restoreSavedParts(State.knifeSavedParts)
+	if type(cleanupAdminFly) == "function" then
+		pcall(cleanupAdminFly)
+	end
+	if type(applyEmoteMode) == "function" then
+		pcall(applyEmoteMode, false)
+	end
+end
+
+-- Резервная проверка здоровья для Second Chance на случай, если Died не сработал мгновенно
+function Extensions.stepSecondChanceGuard()
+	if not State.functions["Second Chance"] or State.secondChanceUsed then
+		return
+	end
+	local char, hum, root = Utils.getCharacter(LocalPlayer)
+	if char and hum and root and Utils.isValidWorldPosition(root.Position) and root.Position.Y > -40 then
+		if hum.Health <= 2 and hum.Health > 0 and State.round.active then
+			State.secondChanceUsed = true
+			State.savedDeathCFrame = root.CFrame
+		end
+	end
+end
+
+-- Интеграция в главный цикл через глобальные хуки (без дублирования startLoops/init)
+local _baseRenderStepped = State.connections["loop_render"]
+if _baseRenderStepped then
+	pcall(function() _baseRenderStepped:Disconnect() end)
+	State.connections["loop_render"] = nil
+end
+
+local _baseHeartbeat = State.connections["loop_heartbeat"]
+if _baseHeartbeat then
+	pcall(function() _baseHeartbeat:Disconnect() end)
+	State.connections["loop_heartbeat"] = nil
+end
+
+local _lastRoundCheck = 0
+local _lastEspCheck = 0
+local _lastPredictCheck = 0
+local _lastSafeAnchorSave = 0
+local _lastAfkSpin = 0
+
+Utils.bindConn("loop_render", RunService.RenderStepped, function(dt)
+	Features.updateCameraPriority(dt)
+	Features.updateTracers()
+	updateVisuals(dt)
+	updateHudWidgets(dt, tick())
+end)
+
+Utils.bindConn("loop_heartbeat", RunService.Heartbeat, function(dt)
+	local now = tick()
+	if now - _lastRoundCheck >= Config.roundCheckRate then
+		_lastRoundCheck = now
+		updateRoundState()
+	end
+	if now - _lastEspCheck >= 0.4 then
+		_lastEspCheck = now
+		Features.updateESP()
+	end
+
+	if State.ui.flyPad then
+		State.ui.flyPad.Visible = State.functions["Fly"] == true
+	end
+	if State.ui.shootMurderBtn then
+		State.ui.shootMurderBtn.Visible = State.functions["Shoot Murder"] == true
+	end
+
+	if not LocalPlayer then
+		return
+	end
+	local char, hum, root = Utils.getCharacter(LocalPlayer)
+	if not char or not hum or not root then
+		return
+	end
+
+	Extensions.stepSecondChanceGuard()
+
+	if State.functions["Fly"] then
+		stepAdminFly(char, hum, root, dt)
+	end
+
+	if State.functions["Noclip"] then
+		for _, part in ipairs(char:GetChildren()) do
+			if part:IsA("BasePart") then
+				part.CanCollide = false
+			end
+		end
+		if root.Position.Y < -50 then
+			local safeCF = Extensions.getSafeReturnCFrame(char, root)
+			root.CFrame = safeCF
+		end
+	end
+
+	if State.functions["Speed Hack"] and now >= State.cooldowns.escapeSpeedOverride then
+		local targetSpd = State.sliders["Speed Hack"] or 28
+		State.currentWalk = State.currentWalk + (targetSpd - State.currentWalk) * math.clamp(dt * 12, 0, 1)
+		hum.WalkSpeed = State.currentWalk
+	end
+
+	if State.functions["Jump Power"] then
+		hum.UseJumpPower = true
+		hum.JumpPower = State.sliders["Jump Power"] or 90
+	end
+
+	if State.functions["Anti-Void"] and root.Position.Y < -50 then
+		root.CFrame = Extensions.getSafeReturnCFrame(char, root)
+	end
+
+	if State.functions["Anti-Fling"] and root.AssemblyLinearVelocity.Magnitude > 50 then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
+
+	if (State.functions["Anti-AFK"] or State.functions["Anti-AFK (Settings)"]) and (now - _lastAfkSpin) >= 30 then
+		_lastAfkSpin = now
+		local cam = workspace.CurrentCamera
+		if cam then
+			cam.CFrame = cam.CFrame * CFrame.Angles(0, math.rad(0.5), 0)
+		end
+	end
+
+	if State.functions["Anti-Ragdoll / Anti-Sit Lock"] and now >= State.cooldowns.sitGrace and not State.functions["Sit Emote"] and not State.functions["Fly"] then
+		if hum.Sit or hum.PlatformStand then
+			hum.Sit = false
+			hum.PlatformStand = false
+			hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+		end
+	end
+
+	if State.functions["Emotes"] and (State.dropdowns["Emote Select"] or "Floss") == "Spin Bot" then
+		root.CFrame = root.CFrame * CFrame.Angles(0, math.rad(14), 0)
+	end
+
+	if State.functions["Predict Murderer"] and (now - _lastPredictCheck) >= 0.5 then
+		_lastPredictCheck = now
+		local bestPlr, bestPts = nil, -1
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if Utils.isAlive(plr) then
+				local _, pHum, pRoot = Utils.getCharacter(plr)
+				local pts = State.predictScores[plr.UserId] or 0
+				if Utils.hasTool(plr, "Knife") then
+					pts += 100
+				end
+				if pHum and pRoot and pHum.MoveDirection.Magnitude > 0.1 then
+					local minOther = math.huge
+					for _, other in ipairs(Players:GetPlayers()) do
+						if other ~= plr and Utils.isAlive(other) then
+							local _, _, oRoot = Utils.getCharacter(other)
+							if oRoot then
+								minOther = math.min(minOther, (pRoot.Position - oRoot.Position).Magnitude)
+							end
+						end
+					end
+					if minOther > 25 then
+						pts += 2
+					elseif minOther < 12 then
+						pts += 1
+					end
+				end
+				State.predictScores[plr.UserId] = pts
+				if pts > bestPts then
+					bestPts = pts
+					bestPlr = plr
+				end
+			end
+		end
+		State.round.predictedMurderer = bestPlr
+	end
+
+	if Features.isInActiveRound() then
+		if State.functions["Auto Get Gun"] or State.functions["Auto Grab Gun"] then
+			runWeaponGrabStep(false, false)
+		elseif State.functions["Auto Pick Gun/Knife"] then
+			runWeaponGrabStep(true, false)
+		elseif State.functions["Gun Drop Magnet"] then
+			runWeaponGrabStep(false, true)
+		end
+
+		if State.functions["Auto Farm Coins"] or State.functions["Auto Farm Coins (Innocent)"] then
+			runCoinFarmStep("coin_only", State.sliders["Farm Radius"] or 150, false, false)
+		elseif State.functions["Coin/Candy"] then
+			runCoinFarmStep("all", State.sliders["Farm Radius"] or 150, false, false)
+		elseif State.functions["Auto Farm XP"] then
+			runCoinFarmStep("xp", State.sliders["Farm Radius"] or 200, false, false)
+		end
+	end
+
+	if State.functions["Murderer Speed Monitor"] and State.round.murderer and Utils.isAlive(State.round.murderer) then
+		local _, _, mRoot = Utils.getCharacter(State.round.murderer)
+		if mRoot then
+			local spd = mRoot.AssemblyLinearVelocity.Magnitude
+			if spd > 28 and now >= State.cooldowns.murdSpeedWarn then
+				State.cooldowns.murdSpeedWarn = now + 2.5
+				UI.notify(string.format("⚡ Высокая скорость Murderer: %.1f", spd), Config.colors.orange, 2.0)
+			end
+		end
+	end
+
+	if State.functions["Auto Safe Re-Anchor"] then
+		if Utils.isValidWorldPosition(root.Position) and root.Position.Y > -40 and root.AssemblyLinearVelocity.Magnitude < 45 then
+			if now - _lastSafeAnchorSave >= 1.0 then
+				_lastSafeAnchorSave = now
+				State.lastSafeCFrame = root.CFrame
+			end
+		elseif (not Utils.isValidWorldPosition(root.Position) or root.Position.Y <= -45) then
+			local safeCF = Extensions.getSafeReturnCFrame(char, root)
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			root.CFrame = safeCF
+		end
+	end
+
+	if State.functions["Chat Spam"] and now >= State.cooldowns.chatStopUntil and now >= State.cooldowns.chat then
+		local delaySec = State.sliders["Chat Spam Delay"] or 1.5
+		State.cooldowns.chat = now + delaySec
+		local txt = State.textboxes["Chat Spam Text"] or "Synt4xErr0r MM2"
+		Utils.sendChat(txt)
+	end
+
+	Extensions.runHeartbeatExtensions(now)
+end)
+
+Extensions.bindPlayerLifecycleHooks()
+Extensions.bindViewportResize()
