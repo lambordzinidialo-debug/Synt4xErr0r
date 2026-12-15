@@ -1,463 +1,3711 @@
 -- ============================================
--- Synt4xErr0r v7.0
+-- Synt4xErr0r v6.7
 -- Murder Mystery 2 | Arceus | Mobile
--- Apple Emoji + Customization Edition
 -- ============================================
 
--- ==================== 1. SERVICES ====================
-local Players          = game:GetService("Players")
-local RunService       = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local TweenService     = game:GetService("TweenService")
-local Lighting         = game:GetService("Lighting")
-local TeleportService  = game:GetService("TeleportService")
-local SoundService     = game:GetService("SoundService")
-local Stats            = game:GetService("Stats")
-local TextChatService  = game:GetService("TextChatService")
-local HttpService      = game:GetService("HttpService")
-local CoreGui          = game:GetService("CoreGui")
-
-local LP     = Players.LocalPlayer
-local Camera = workspace.CurrentCamera
-
--- ==================== 2. CONFIG / STATE ====================
-local Synt4xErr0r = {
-    Version = "7.0",
-    DEBUG = false,
-    State = {
-        functions = {},
-        connections = {},
-        highlights = {},
-        ui = {},
-        stats = { kills = 0, deaths = 0, wins = 0, rounds = 0 },
-        killfeed = {},
-        round = { active = false, murderer = nil, sheriff = nil, role = nil, timeLeft = 0, startTime = 0 },
-        character = nil, humanoid = nil, rootPart = nil,
-        custom = {
-            theme = "Midnight Purple",
-            accent = Color3.fromRGB(176, 38, 255),
-            accentBright = Color3.fromRGB(217, 70, 239),
-            bgDark = Color3.fromRGB(26, 11, 46),
-            bgMid = Color3.fromRGB(45, 27, 78),
-            text = Color3.fromRGB(255, 255, 255),
-            lavender = Color3.fromRGB(233, 213, 255),
-            frostWhite = Color3.fromRGB(245, 240, 255),
-            iceBlue = Color3.fromRGB(165, 243, 252),
-            gold = Color3.fromRGB(253, 230, 138),
-            red = Color3.fromRGB(239, 68, 68),
-            blue = Color3.fromRGB(59, 130, 246),
-            green = Color3.fromRGB(34, 197, 94),
-            panelTransparency = 0.15,
-            cornerRadius = 10,
-            neonThickness = 1.5,
-            neonGlow = true,
-            snowEnabled = true,
-            snowDensity = 45,
-            snowSpeed = 1.0,
-            treeEnabled = true,
-            ornamentsEnabled = true,
-            appleEmoji = true,
-            uiScaleMult = 1.0,
-            glassEffect = false,
-        },
-    },
-    Config = {
-        themes = {
-            ["Midnight Purple"] = { bgDark = Color3.fromRGB(26, 11, 46), bgMid = Color3.fromRGB(45, 27, 78), accent = Color3.fromRGB(176, 38, 255), accentBright = Color3.fromRGB(217, 70, 239), text = Color3.fromRGB(255, 255, 255) },
-            ["Neon Cyber"]      = { bgDark = Color3.fromRGB(8, 12, 24),   bgMid = Color3.fromRGB(15, 23, 42),  accent = Color3.fromRGB(0, 255, 255),   accentBright = Color3.fromRGB(56, 189, 248), text = Color3.fromRGB(240, 249, 255) },
-            ["Crimson Blood"]   = { bgDark = Color3.fromRGB(28, 8, 12),   bgMid = Color3.fromRGB(55, 12, 20),  accent = Color3.fromRGB(239, 68, 68),   accentBright = Color3.fromRGB(248, 113, 113), text = Color3.fromRGB(255, 241, 242) },
-            ["Ice Frost"]       = { bgDark = Color3.fromRGB(14, 26, 38),  bgMid = Color3.fromRGB(30, 58, 82),  accent = Color3.fromRGB(165, 243, 252), accentBright = Color3.fromRGB(224, 242, 254), text = Color3.fromRGB(240, 249, 255) },
-            ["Christmas Gold"]  = { bgDark = Color3.fromRGB(20, 18, 10),  bgMid = Color3.fromRGB(48, 42, 20),  accent = Color3.fromRGB(253, 230, 138), accentBright = Color3.fromRGB(250, 204, 21), text = Color3.fromRGB(255, 251, 235) },
-            ["iOS Dark Glass"]  = { bgDark = Color3.fromRGB(10, 10, 12),  bgMid = Color3.fromRGB(28, 28, 30),  accent = Color3.fromRGB(163, 163, 163), accentBright = Color3.fromRGB(244, 244, 245), text = Color3.fromRGB(255, 255, 255) },
-        },
-        themeOrder = { "Midnight Purple", "Neon Cyber", "Crimson Blood", "Ice Frost", "Christmas Gold", "iOS Dark Glass" },
-        accents = {
-            { name = "Purple", accent = Color3.fromRGB(176, 38, 255), bright = Color3.fromRGB(217, 70, 239) },
-            { name = "Cyan",   accent = Color3.fromRGB(0, 255, 255),  bright = Color3.fromRGB(56, 189, 248) },
-            { name = "Crimson",accent = Color3.fromRGB(239, 68, 68),  bright = Color3.fromRGB(248, 113, 113) },
-            { name = "Gold",   accent = Color3.fromRGB(253, 230, 138),bright = Color3.fromRGB(250, 204, 21) },
-            { name = "White",  accent = Color3.fromRGB(228, 228, 231),bright = Color3.fromRGB(255, 255, 255) },
-        },
-        accentIndex = 1,
-        sizes = {
-            panelWidthMin = 420, panelWidthMax = 640,
-            panelHeightMin = 260, panelHeightMax = 420,
-            panelWidthRatio = 0.72, panelHeightRatio = 0.80,
-            cellColumnMin = 90, cellColumnMax = 120, cellColumnRatio = 0.16,
-            cellHeight = 42, buttonHeight = 40, sliderKnob = 24,
-            titleTextSize = 24, bodyTextSize = 14, iconSize = 56,
-        },
-        snowMax = 60, ornamentsMax = 18,
-        searchDebounce = 0.15, roundCheckRate = 0.5, radarSize = 160,
-    },
+-- ============================================
+-- 1. CONFIG & 2. STATE
+-- ============================================
+Synt4xErr0r = {
+	Version = "6.7",
+	DEBUG = false,
+	State = {
+		functions = {},
+		connections = {},
+		highlights = {},
+		billboards = {},
+		ui = {},
+		sliders = {},
+		dropdowns = {},
+		textboxes = {},
+		stats = { kills = 0, deaths = 0, wins = 0, rounds = 0 },
+		round = {
+			active = false,
+			murderer = nil,
+			sheriff = nil,
+			role = nil,
+			predictedMurderer = nil,
+			startTime = 0,
+		},
+		menuOpen = false,
+		loaded = false,
+		activeCategory = "Main",
+		originalLighting = nil,
+		secondChanceUsed = false,
+		_namecallHooked = false,
+		cooldowns = { parry = 0, dodge = 0, escape = 0, sound = 0, chat = 0 },
+		predictScores = {},
+	},
+	Config = {
+		colors = {
+			bgDark      = Color3.fromRGB(26, 11, 46),
+			bgMid       = Color3.fromRGB(45, 27, 78),
+			neon        = Color3.fromRGB(176, 38, 255),
+			neonBright  = Color3.fromRGB(217, 70, 239),
+			white       = Color3.fromRGB(255, 255, 255),
+			lavender    = Color3.fromRGB(233, 213, 255),
+			frostWhite  = Color3.fromRGB(245, 240, 255),
+			iceBlue     = Color3.fromRGB(165, 243, 252),
+			gold        = Color3.fromRGB(253, 230, 138),
+			red         = Color3.fromRGB(239, 68, 68),
+			blue        = Color3.fromRGB(59, 130, 246),
+			green       = Color3.fromRGB(34, 197, 94),
+			orange      = Color3.fromRGB(249, 115, 22),
+			black       = Color3.fromRGB(0, 0, 0),
+		},
+		sizes = {
+			panelWidthMin = 420, panelWidthMax = 640, panelWidthRatio = 0.72,
+			panelHeightMin = 260, panelHeightMax = 420, panelHeightRatio = 0.80,
+			cellColumnMin = 90, cellColumnMax = 120, cellColumnRatio = 0.16,
+			cellHeight = 42, buttonHeight = 40, iconSize = 56,
+		},
+		snowMax = 60,
+		ornamentsMax = 18,
+		searchDebounce = 0.15,
+		roundCheckRate = 0.5,
+	},
 }
 
-local State  = Synt4xErr0r.State
+local Services = {
+	Players           = game:GetService("Players"),
+	RunService        = game:GetService("RunService"),
+	TweenService      = game:GetService("TweenService"),
+	UserInputService  = game:GetService("UserInputService"),
+	Lighting          = game:GetService("Lighting"),
+	SoundService      = game:GetService("SoundService"),
+	TeleportService   = game:GetService("TeleportService"),
+	HttpService       = game:GetService("HttpService"),
+	Stats             = game:GetService("Stats"),
+	ReplicatedStorage = game:GetService("ReplicatedStorage"),
+	TextChatService   = game:GetService("TextChatService"),
+}
+
+local LocalPlayer = Services.Players.LocalPlayer
+local State = Synt4xErr0r.State
 local Config = Synt4xErr0r.Config
-local C      = State.custom -- активная палитра/настройки
 
--- ==================== 3. UTILS ====================
+-- ============================================
+-- 3. UTILS
+-- ============================================
 local Utils = {}
+
+function Utils.log(msg)
+	if Synt4xErr0r.DEBUG then
+		print(string.format("[Synt4xErr0r] %s", tostring(msg)))
+	end
+end
+
 function Utils.pcallW(fn, ...)
-    local ok, err = pcall(fn, ...)
-    if not ok and Synt4xErr0r.DEBUG then warn("[Synt4x]", err) end
-    return ok, err
+	local ok, res = pcall(fn, ...)
+	if not ok and Synt4xErr0r.DEBUG then
+		warn(string.format("[Synt4xErr0r Error] %s", tostring(res)))
+	end
+	return ok, res
 end
-function Utils.lerp(a, b, t) return a + (b - a) * t end
-function Utils.tween(obj, time, props, style, dir)
-    return TweenService:Create(obj, TweenInfo.new(time or 0.2, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
+
+function Utils.lerp(a, b, t)
+	return a + (b - a) * t
 end
+
+function Utils.tween(obj, info, props)
+	local ok, tw = pcall(function()
+		local t = Services.TweenService:Create(obj, info, props)
+		t:Play()
+		return t
+	end)
+	return ok and tw or nil
+end
+
 function Utils.safeDestroy(obj)
-    if obj and obj.Destroy then Utils.pcallW(function() obj:Destroy() end) end
-end
-function Utils.addConn(key, conn)
-    Utils.removeConn(key)
-    State.connections[key] = conn
-end
-function Utils.removeConn(key)
-    local c = State.connections[key]
-    if c then Utils.pcallW(function() c:Disconnect() end); State.connections[key] = nil end
-end
-function Utils.getChar() return State.character or LP.Character end
-function Utils.getHum()
-    local c = Utils.getChar()
-    return (c and c:FindFirstChildOfClass("Humanoid")) or State.humanoid
-end
-function Utils.getRoot()
-    local c = Utils.getChar()
-    return (c and c:FindFirstChild("HumanoidRootPart")) or State.rootPart
-end
-function Utils.raycast(from, to, params)
-    params = params or RaycastParams.new()
-    params.FilterDescendantsInstances = params.FilterDescendantsInstances or { Utils.getChar() }
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    return workspace:Raycast(from, to, params)
-end
-function Utils.notify(msg, kind)
-    if State.ui and State.ui.notify then State.ui.notify(msg, kind or "info") end
-end
-function Utils.bindChar(char)
-    if not char then return end
-    State.character = char
-    State.humanoid  = char:FindFirstChildOfClass("Humanoid")
-    State.rootPart  = char:FindFirstChild("HumanoidRootPart")
-end
-Utils.bindChar(LP.Character)
-
--- ==================== 4. THEME ENGINE / LAYOUT ====================
-local ThemeEngine = {}
-local dynamicCorners = {}
-
-function ThemeEngine.setAttr(inst, role)
-    inst:SetAttribute("_themeColor", role)
-    return inst
+	if obj then
+		pcall(function() obj:Destroy() end)
+	end
 end
 
-function ThemeEngine.corner(parent, r, isDynamic)
-    local c = Instance.new("UICorner")
-    local rad = r or C.cornerRadius
-    c.CornerRadius = UDim.new(0, rad)
-    c.Parent = parent
-    if isDynamic ~= false then
-        table.insert(dynamicCorners, c)
-    end
-    return c
+function Utils.addConnection(id, conn)
+	if State.connections[id] then
+		pcall(function() State.connections[id]:Disconnect() end)
+	end
+	State.connections[id] = conn
+	return conn
 end
 
-function ThemeEngine.stroke(parent, role, thickness, transparency, isNeon)
-    local s = Instance.new("UIStroke")
-    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    s.Thickness = thickness or 1.5
-    s.Transparency = transparency or 0
-    s.Color = C[role] or C.accent
-    s:SetAttribute("_strokeRole", role or "accent")
-    if isNeon then s:SetAttribute("_neon", true) end
-    s.Parent = parent
-    return s
+function Utils.disconnect(id)
+	if State.connections[id] then
+		pcall(function() State.connections[id]:Disconnect() end)
+		State.connections[id] = nil
+	end
 end
 
-function ThemeEngine.gradient(parent, colors, rotation)
-    local g = Instance.new("UIGradient")
-    local seq = {}
-    for i, col in ipairs(colors) do
-        table.insert(seq, ColorSequenceKeypoint.new((i - 1) / (#colors - 1), col))
-    end
-    g.Color = ColorSequence.new(seq)
-    g.Rotation = rotation or 0
-    g.Parent = parent
-    return g
+function Utils.getCamera()
+	return workspace.CurrentCamera
 end
 
-function ThemeEngine.label(parent, text, size, role, font, strokeTransparency)
-    local l = Instance.new("TextLabel")
-    l.BackgroundTransparency = 1
-    l.Text = text or ""
-    l.TextSize = size or Config.sizes.bodyTextSize
-    l.TextColor3 = C[role or "text"] or C.text
-    l.Font = font or Enum.Font.GothamBold
-    l.TextStrokeColor3 = C.accent
-    l.TextStrokeTransparency = strokeTransparency or 0.6
-    l:SetAttribute("_textRole", role or "text")
-    l.Parent = parent
-    return l
+function Utils.getViewport()
+	local cam = Utils.getCamera()
+	return cam and cam.ViewportSize or Vector2.new(1000, 500)
 end
 
-function ThemeEngine.applyTheme(themeName)
-    local t = Config.themes[themeName]
-    if not t then return end
-    C.theme = themeName
-    C.bgDark = t.bgDark
-    C.bgMid = t.bgMid
-    C.accent = t.accent
-    C.accentBright = t.accentBright
-    C.text = t.text
-    ThemeEngine.applyAll()
+function Utils.getCharacter(player)
+	player = player or LocalPlayer
+	if not player then return nil, nil, nil end
+	local char = player.Character
+	if not char then return nil, nil, nil end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local root = char:FindFirstChild("HumanoidRootPart")
+	return char, hum, root
 end
 
-function ThemeEngine.applyAccent(idx)
-    local a = Config.accents[idx]
-    if not a then return end
-    Config.accentIndex = idx
-    C.accent = a.accent
-    C.accentBright = a.bright
-    ThemeEngine.applyAll()
+function Utils.isAlive(player)
+	local char, hum, root = Utils.getCharacter(player)
+	return char ~= nil and hum ~= nil and root ~= nil and hum.Health > 0
 end
 
-function ThemeEngine.applyAll()
-    local sg = State.ui.screenGui
-    if sg then
-        for _, inst in ipairs(sg:GetDescendants()) do
-            local role = inst:GetAttribute("_themeColor")
-            if role and C[role] then
-                if inst:IsA("Frame") or inst:IsA("TextButton") or inst:IsA("TextBox") then
-                    inst.BackgroundColor3 = C[role]
-                elseif inst:IsA("TextLabel") then
-                    inst.TextColor3 = C[role]
-                end
-            end
-            if inst:IsA("UIStroke") then
-                local sRole = inst:GetAttribute("_strokeRole")
-                if sRole and C[sRole] then
-                    inst.Color = C[sRole]
-                end
-                if inst:GetAttribute("_neon") then
-                    inst.Thickness = C.neonThickness
-                end
-            end
-            local tRole = inst:GetAttribute("_textRole")
-            if tRole and inst:IsA("TextLabel") and C[tRole] then
-                inst.TextColor3 = C[tRole]
-                inst.TextStrokeColor3 = C.accent
-            end
-        end
-    end
-    for _, c in ipairs(dynamicCorners) do
-        if c and c.Parent then
-            c.CornerRadius = UDim.new(0, C.cornerRadius)
-        end
-    end
-    if State.ui.panel then
-        State.ui.panel.BackgroundTransparency = C.panelTransparency
-    end
-    if State.ui.glassOverlay then
-        State.ui.glassOverlay.Visible = C.glassEffect
-    end
-    if State.ui.tree then
-        State.ui.tree.Visible = C.treeEnabled
-    end
-    if State.ui.ornaments then
-        for _, o in ipairs(State.ui.ornaments) do
-            o.frame.Visible = C.ornamentsEnabled
-        end
-    end
-    Layout.recalculate()
+function Utils.hasTool(player, pattern)
+	if not player then return nil end
+	local pat = string.lower(pattern)
+	local char = player.Character
+	if char then
+		for _, item in ipairs(char:GetChildren()) do
+			if item:IsA("Tool") and string.find(string.lower(item.Name), pat, 1, true) then
+				return item
+			end
+		end
+	end
+	local bp = player:FindFirstChildOfClass("Backpack")
+	if bp then
+		for _, item in ipairs(bp:GetChildren()) do
+			if item:IsA("Tool") and string.find(string.lower(item.Name), pat, 1, true) then
+				return item
+			end
+		end
+	end
+	return nil
 end
 
+function Utils.getPlayerRole(player)
+	if not player then return "Innocent" end
+	if player == State.round.murderer or Utils.hasTool(player, "Knife") then
+		return "Murderer"
+	end
+	if player == State.round.sheriff or Utils.hasTool(player, "Gun") or Utils.hasTool(player, "Revolver") then
+		return "Sheriff"
+	end
+	return "Innocent"
+end
+
+function Utils.getRoleColor(role)
+	if role == "Murderer" then return Config.colors.red end
+	if role == "Sheriff" then return Config.colors.blue end
+	return Config.colors.green
+end
+
+function Utils.raycast(origin, direction, excludeList)
+	local ok, result = pcall(function()
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = excludeList or {}
+		params.IgnoreWater = true
+		return workspace:Raycast(origin, direction, params)
+	end)
+	return ok and result or nil
+end
+
+function Utils.getMapBounds()
+	local minV = Vector3.new(math.huge, math.huge, math.huge)
+	local maxV = Vector3.new(-math.huge, -math.huge, -math.huge)
+	local found = false
+	pcall(function()
+		for _, obj in ipairs(workspace:GetChildren()) do
+			if obj:IsA("Model") and not Services.Players:GetPlayerFromCharacter(obj) then
+				local n = string.lower(obj.Name)
+				if n ~= "lobby" and n ~= "camera" then
+					local cf, size = obj:GetBoundingBox()
+					if size.Magnitude > 20 then
+						found = true
+						local half = size * 0.5
+						local p1, p2 = cf.Position - half, cf.Position + half
+						minV = Vector3.new(math.min(minV.X, p1.X), math.min(minV.Y, p1.Y), math.min(minV.Z, p1.Z))
+						maxV = Vector3.new(math.max(maxV.X, p2.X), math.max(maxV.Y, p2.Y), math.max(maxV.Z, p2.Z))
+					end
+				end
+			end
+		end
+	end)
+	if not found then
+		return Vector3.new(0, 10, 0), Vector3.new(200, 50, 200)
+	end
+	return (minV + maxV) * 0.5, (maxV - minV)
+end
+
+function Utils.findRemote(names)
+	for _, root in ipairs({ Services.ReplicatedStorage, workspace }) do
+		local found = nil
+		pcall(function()
+			for _, desc in ipairs(root:GetDescendants()) do
+				if desc:IsA("RemoteEvent") or desc:IsA("RemoteFunction") then
+					local dn = string.lower(desc.Name)
+					for _, target in ipairs(names) do
+						if string.find(dn, string.lower(target), 1, true) then
+							found = desc
+							return
+						end
+					end
+				end
+			end
+		end)
+		if found then return found end
+	end
+	return nil
+end
+
+function Utils.sendChat(text)
+	pcall(function()
+		if Services.TextChatService and Services.TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
+			local channels = Services.TextChatService:FindFirstChild("TextChannels")
+			local general = channels and (channels:FindFirstChild("RBXGeneral") or channels:GetChildren()[1])
+			if general and general.SendAsync then
+				general:SendAsync(text)
+				return
+			end
+		end
+		local chatEvents = Services.ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
+		local sayReq = chatEvents and chatEvents:FindFirstChild("SayMessageRequest")
+		if sayReq then
+			sayReq:FireServer(text, "All")
+		end
+	end)
+end
+
+-- ============================================
+-- 4. THEME
+-- ============================================
+local Theme = {}
+
+function Theme.addCorner(parent, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = typeof(radius) == "UDim" and radius or UDim.new(0, radius or 8)
+	c.Parent = parent
+	return c
+end
+
+function Theme.addStroke(parent, color, thickness, transparency)
+	local s = Instance.new("UIStroke")
+	s.Color = color or Config.colors.neon
+	s.Thickness = thickness or 1.5
+	s.Transparency = transparency or 0
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+function Theme.addGradient(parent, colors, rotation)
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(colors or {
+		ColorSequenceKeypoint.new(0, Config.colors.bgDark),
+		ColorSequenceKeypoint.new(1, Config.colors.bgMid),
+	})
+	g.Rotation = rotation or 90
+	g.Parent = parent
+	return g
+end
+
+function Theme.addNeonTextGradient(parent)
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Config.colors.neon),
+		ColorSequenceKeypoint.new(0.25, Config.colors.neonBright),
+		ColorSequenceKeypoint.new(0.5, Config.colors.iceBlue),
+		ColorSequenceKeypoint.new(0.75, Config.colors.neonBright),
+		ColorSequenceKeypoint.new(1.0, Config.colors.neon),
+	})
+	g.Parent = parent
+	return g
+end
+
+-- ============================================
+-- 5. LAYOUT
+-- ============================================
 local Layout = {}
-function Layout.calc()
-    local vp = workspace.CurrentCamera.ViewportSize
-    local panelW = math.clamp(vp.X * Config.sizes.panelWidthRatio,  Config.sizes.panelWidthMin,  Config.sizes.panelWidthMax)
-    local panelH = math.clamp(vp.Y * Config.sizes.panelHeightRatio, Config.sizes.panelHeightMin, Config.sizes.panelHeightMax)
-    local cellW  = math.clamp(panelW * Config.sizes.cellColumnRatio, Config.sizes.cellColumnMin, Config.sizes.cellColumnMax)
-    local baseScale = math.clamp(vp.X / 1000, 0.75, 1.0)
-    local scale  = math.clamp(baseScale * (C.uiScaleMult or 1.0), 0.7, 1.25)
-    return {
-        vp = vp, panelW = panelW, panelH = panelH, cellW = cellW, scale = scale,
-        titleSize = math.floor(24 * scale),
-        bodySize  = math.floor(14 * scale),
-        cellTextSize = math.floor(12 * scale),
-        iconW = Config.sizes.iconSize,
-    }
-end
-function Layout.recalculate()
-    local L = Layout.calc()
-    local ui = State.ui
-    if ui.panel then
-        ui.panel.Size = UDim2.fromOffset(L.panelW, L.panelH)
-        ui.panel.AnchorPoint = Vector2.new(0.5, 0.5)
-        if not ui.panelDragged then
-            ui.panel.Position = UDim2.fromScale(0.5, 0.5)
-        end
-    end
-    if ui.panelCells then ui.panelCells.Size = UDim2.new(0, L.cellW, 1, -56) end
-    if ui.panelFuncs then
-        ui.panelFuncs.Position = UDim2.new(0, L.cellW, 0, 56)
-        ui.panelFuncs.Size     = UDim2.new(1, -L.cellW, 1, -56)
-    end
-    if ui.title then ui.title.TextSize = L.titleSize end
-    if ui.icon then
-        local p = ui.icon.Position
-        local x = math.clamp(p.X.Offset, 0, L.vp.X - L.iconW)
-        local y = math.clamp(p.Y.Offset, 0, L.vp.Y - L.iconW)
-        ui.icon.Position = UDim2.new(0, x, 0, y)
-    end
-    if ui.radar then
-        local rs = math.clamp(L.vp.X * 0.18, 140, 200)
-        ui.radar.Size = UDim2.fromOffset(rs, rs)
-        ui.radar.Position = UDim2.new(1, -rs - 20, 1, -rs - 110)
-    end
-end
-Synt4xErr0r.Layout = Layout
-Synt4xErr0r.ThemeEngine = ThemeEngine
 
--- ==================== 5. CATEGORIES (13 tabs) ====================
+function Layout.getMetrics()
+	local vp = Utils.getViewport()
+	local panelW = math.clamp(vp.X * Config.sizes.panelWidthRatio, Config.sizes.panelWidthMin, Config.sizes.panelWidthMax)
+	local panelH = math.clamp(vp.Y * Config.sizes.panelHeightRatio, Config.sizes.panelHeightMin, Config.sizes.panelHeightMax)
+	local cellW = math.clamp(panelW * Config.sizes.cellColumnRatio, Config.sizes.cellColumnMin, Config.sizes.cellColumnMax)
+	local scale = math.clamp(vp.X / 1000, 0.75, 1.0)
+	return {
+		vp = vp,
+		panelW = panelW,
+		panelH = panelH,
+		cellW = cellW,
+		scale = scale,
+		titleSize = math.floor(24 * scale),
+		bodySize = math.floor(14 * scale),
+		cellTextSize = math.floor(12 * scale),
+		radarSize = math.clamp(vp.X * 0.18, 140, 200),
+		splashBarW = math.clamp(vp.X * 0.35, 220, 340),
+	}
+end
+
+function Layout.clampPosition(pos, objW, objH, vp)
+	return Vector2.new(
+		math.clamp(pos.X, 0, math.max(0, vp.X - objW)),
+		math.clamp(pos.Y, 0, math.max(0, vp.Y - objH))
+	)
+end
+
+function Layout.recalculate()
+	Utils.pcallW(function()
+		local m = Layout.getMetrics()
+		local ui = State.ui
+
+		if ui.panel then
+			if State.menuOpen then
+				ui.panel.Size = UDim2.fromOffset(m.panelW, m.panelH)
+			end
+			local abs = ui.panel.AbsolutePosition
+			local minX, maxX = m.panelW * 0.5, math.max(m.panelW * 0.5, m.vp.X - m.panelW * 0.5)
+			local minY, maxY = m.panelH * 0.5, math.max(m.panelH * 0.5, m.vp.Y - m.panelH * 0.5)
+			if ui.panel.Position.X.Scale ~= 0.5 or ui.panel.Position.Y.Scale ~= 0.5 then
+				ui.panel.Position = UDim2.fromOffset(
+					math.clamp(abs.X + m.panelW * 0.5, minX, maxX),
+					math.clamp(abs.Y + m.panelH * 0.5, minY, maxY)
+				)
+			end
+		end
+
+		if ui.categoryScroll then
+			ui.categoryScroll.Size = UDim2.new(0, m.cellW, 1, -56)
+		end
+		if ui.searchFrame then
+			ui.searchFrame.Size = UDim2.new(1, -m.cellW, 0, 40)
+			ui.searchFrame.Position = UDim2.new(0, m.cellW, 0, 58)
+		end
+		if ui.featureScroll then
+			ui.featureScroll.Size = UDim2.new(1, -m.cellW, 1, -100)
+			ui.featureScroll.Position = UDim2.new(0, m.cellW, 0, 100)
+		end
+		if ui.searchScroll then
+			ui.searchScroll.Size = UDim2.new(1, -m.cellW, 1, -100)
+			ui.searchScroll.Position = UDim2.new(0, m.cellW, 0, 100)
+		end
+		if ui.iconBtn then
+			local cl = Layout.clampPosition(ui.iconBtn.AbsolutePosition, Config.sizes.iconSize, Config.sizes.iconSize, m.vp)
+			ui.iconBtn.Position = UDim2.fromOffset(cl.X, cl.Y)
+		end
+		if ui.cornerTitle then
+			ui.cornerTitle.TextSize = m.titleSize
+		end
+		if ui.radarFrame then
+			ui.radarFrame.Size = UDim2.fromOffset(m.radarSize, m.radarSize)
+			ui.radarFrame.Position = UDim2.new(1, -(m.radarSize + 20), 1, -(m.radarSize + 110))
+		end
+	end)
+end
+
+-- ============================================
+-- 6. UI
+-- ============================================
+local UI = {}
+local snowflakes = {}
+local ornaments = {}
+
+function UI.notify(text, kind)
+	Utils.pcallW(function()
+		if not State.ui.notifContainer then return end
+		local color = Config.colors.blue
+		if kind == "success" then color = Config.colors.green
+		elseif kind == "error" then color = Config.colors.red end
+
+		local count = 0
+		for _, ch in ipairs(State.ui.notifContainer:GetChildren()) do
+			if ch:IsA("Frame") then count = count + 1 end
+		end
+		if count >= 3 then
+			for _, ch in ipairs(State.ui.notifContainer:GetChildren()) do
+				if ch:IsA("Frame") then Utils.safeDestroy(ch) break end
+			end
+		end
+
+		local card = Instance.new("Frame")
+		card.Size = UDim2.fromOffset(260, 40)
+		card.Position = UDim2.new(1, 50, 0, 0)
+		card.BackgroundColor3 = Config.colors.bgDark
+		card.BackgroundTransparency = 0.15
+		card.Parent = State.ui.notifContainer
+		Theme.addCorner(card, 8)
+		Theme.addStroke(card, color, 1.5, 0.1)
+
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.new(0, 4, 1, -8)
+		bar.Position = UDim2.fromOffset(4, 4)
+		bar.BackgroundColor3 = color
+		bar.BorderSizePixel = 0
+		bar.Parent = card
+		Theme.addCorner(bar, 2)
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -18, 1, 0)
+		lbl.Position = UDim2.fromOffset(14, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = tostring(text)
+		lbl.TextColor3 = Config.colors.white
+		lbl.Font = Enum.Font.GothamSemibold
+		lbl.TextSize = Layout.getMetrics().bodySize
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextTruncate = Enum.TextTruncate.AtEnd
+		lbl.Parent = card
+
+		Utils.tween(card, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = UDim2.new(0, 0, 0, 0),
+			BackgroundTransparency = 0.1,
+		})
+
+		task.delay(3, function()
+			if card and card.Parent then
+				local tw = Utils.tween(card, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Position = UDim2.new(1, 60, 0, 0),
+					BackgroundTransparency = 1,
+				})
+				if tw then tw.Completed:Wait() end
+				Utils.safeDestroy(card)
+			end
+		end)
+	end)
+end
+
+function UI.createBaseGui()
+	local parentGui = nil
+	pcall(function()
+		parentGui = gethui and gethui() or LocalPlayer:WaitForChild("PlayerGui")
+	end)
+	if not parentGui then parentGui = LocalPlayer:WaitForChild("PlayerGui") end
+
+	local old = parentGui:FindFirstChild("Synt4xErr0r_UI")
+	if old then Utils.safeDestroy(old) end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "Synt4xErr0r_UI"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = parentGui
+	State.ui.screenGui = gui
+
+	local nc = Instance.new("Frame")
+	nc.Name = "Notifications"
+	nc.Size = UDim2.fromOffset(260, 140)
+	nc.Position = UDim2.new(1, -280, 0, 20)
+	nc.BackgroundTransparency = 1
+	nc.ZIndex = 120
+	nc.Parent = gui
+
+	local list = Instance.new("UIListLayout")
+	list.Padding = UDim.new(0, 6)
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Parent = nc
+	State.ui.notifContainer = nc
+end
+
+function UI.showLoadingScreen(onDone)
+	local gui = State.ui.screenGui
+	local m = Layout.getMetrics()
+
+	local bg = Instance.new("Frame")
+	bg.Name = "LoadingScreen"
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Config.colors.bgDark
+	bg.ZIndex = 1000
+	bg.Parent = gui
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.fromOffset(400, 60)
+	title.AnchorPoint = Vector2.new(0.5, 0.5)
+	title.Position = UDim2.new(0.5, 0, 0.44, 0)
+	title.BackgroundTransparency = 1
+	title.Text = "Synt4xErr0r"
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = math.floor(40 * m.scale)
+	title.TextColor3 = Config.colors.white
+	title.ZIndex = 1002
+	title.Parent = bg
+	local grad = Theme.addNeonTextGradient(title)
+
+	local barBg = Instance.new("Frame")
+	barBg.Size = UDim2.fromOffset(m.splashBarW, 12)
+	barBg.AnchorPoint = Vector2.new(0.5, 0.5)
+	barBg.Position = UDim2.new(0.5, 0, 0.55, 0)
+	barBg.BackgroundColor3 = Config.colors.bgMid
+	barBg.ZIndex = 1002
+	barBg.Parent = bg
+	Theme.addCorner(barBg, 6)
+	Theme.addStroke(barBg, Config.colors.neon, 1.5, 0.2)
+
+	local barFill = Instance.new("Frame")
+	barFill.Size = UDim2.new(0, 0, 1, 0)
+	barFill.BackgroundColor3 = Config.colors.neonBright
+	barFill.ZIndex = 1003
+	barFill.Parent = barBg
+	Theme.addCorner(barFill, 6)
+
+	local treeLabel = Instance.new("TextLabel")
+	treeLabel.Size = UDim2.fromOffset(80, 80)
+	treeLabel.AnchorPoint = Vector2.new(0.5, 1)
+	treeLabel.Position = UDim2.new(0.5, 0, 0.94, 0)
+	treeLabel.BackgroundTransparency = 1
+	treeLabel.Text = "🎄"
+	treeLabel.TextSize = 54
+	treeLabel.TextTransparency = 0.35
+	treeLabel.ZIndex = 1001
+	treeLabel.Parent = bg
+
+	local ringFlakes = {}
+	for i = 1, 6 do
+		local f = Instance.new("TextLabel")
+		f.Size = UDim2.fromOffset(24, 24)
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.BackgroundTransparency = 1
+		f.Text = "❄"
+		f.TextColor3 = Config.colors.iceBlue
+		f.TextSize = 20
+		f.ZIndex = 1002
+		f.Parent = bg
+		table.insert(ringFlakes, { label = f, angle = (i - 1) * (math.pi * 2 / 6) })
+	end
+
+	local startT = tick()
+	Utils.addConnection("SplashAnim", Services.RunService.RenderStepped:Connect(function()
+		local elapsed = tick() - startT
+		grad.Offset = Vector2.new(math.sin(elapsed * 2) * 0.4, 0)
+		title.TextTransparency = 0.05 + math.abs(math.sin(elapsed * 3)) * 0.15
+		local vpNow = Utils.getViewport()
+		local cx, cy = vpNow.X * 0.5, vpNow.Y * 0.48
+		for _, item in ipairs(ringFlakes) do
+			local a = item.angle + elapsed * 1.5
+			item.label.Position = UDim2.fromOffset(cx + math.cos(a) * 120, cy + math.sin(a) * 120)
+			item.label.Rotation = elapsed * 90
+		end
+	end))
+
+	Utils.tween(barFill, TweenInfo.new(2.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = UDim2.new(1, 0, 1, 0),
+	})
+
+	task.delay(2.55, function()
+		Utils.disconnect("SplashAnim")
+		for _, item in ipairs(ringFlakes) do Utils.safeDestroy(item.label) end
+		Utils.tween(bg, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 })
+		Utils.tween(title, TweenInfo.new(0.4), { TextTransparency = 1 })
+		Utils.tween(barBg, TweenInfo.new(0.4), { BackgroundTransparency = 1 })
+		Utils.tween(barFill, TweenInfo.new(0.4), { BackgroundTransparency = 1 })
+		Utils.tween(treeLabel, TweenInfo.new(0.4), { TextTransparency = 1 })
+		task.wait(0.42)
+		Utils.safeDestroy(bg)
+		State.loaded = true
+		if onDone then onDone() end
+	end)
+end
+
+function UI.createCornerTitle()
+	local m = Layout.getMetrics()
+	local holder = Instance.new("Frame")
+	holder.Name = "CornerTitle"
+	holder.Size = UDim2.fromOffset(220, 36)
+	holder.Position = UDim2.fromOffset(16, 12)
+	holder.BackgroundTransparency = 1
+	holder.ZIndex = 90
+	holder.Visible = false
+	holder.Parent = State.ui.screenGui
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -30, 1, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = "Synt4xErr0r"
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = m.titleSize
+	lbl.TextColor3 = Config.colors.neon
+	lbl.TextStrokeColor3 = Config.colors.neon
+	lbl.TextStrokeTransparency = 0.5
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.ZIndex = 91
+	lbl.Parent = holder
+
+	local grad = Theme.addNeonTextGradient(lbl)
+	local stroke = Theme.addStroke(lbl, Config.colors.neon, 1.5, 0.4)
+
+	local flake = Instance.new("TextLabel")
+	flake.Size = UDim2.fromOffset(24, 24)
+	flake.Position = UDim2.new(1, -26, 0.5, -12)
+	flake.BackgroundTransparency = 1
+	flake.Text = "❄"
+	flake.TextColor3 = Config.colors.iceBlue
+	flake.TextSize = 18
+	flake.ZIndex = 91
+	flake.Parent = holder
+
+	State.ui.cornerTitleHolder = holder
+	State.ui.cornerTitle = lbl
+	State.ui.cornerTitleGrad = grad
+	State.ui.cornerTitleStroke = stroke
+	State.ui.cornerFlake = flake
+end
+
+function UI.createIconButton()
+	local gui = State.ui.screenGui
+	local m = Layout.getMetrics()
+
+	local savedX, savedY = gui:GetAttribute("IconPosX"), gui:GetAttribute("IconPosY")
+	local initPos = UDim2.new(1, -76, 0, 80)
+	if savedX and savedY then
+		local cl = Layout.clampPosition(Vector2.new(savedX, savedY), Config.sizes.iconSize, Config.sizes.iconSize, m.vp)
+		initPos = UDim2.fromOffset(cl.X, cl.Y)
+	end
+
+	local btn = Instance.new("TextButton")
+	btn.Name = "ToggleIcon"
+	btn.Size = UDim2.fromOffset(Config.sizes.iconSize, Config.sizes.iconSize)
+	btn.Position = initPos
+	btn.BackgroundColor3 = Config.colors.black
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	btn.ZIndex = 100
+	btn.Visible = false
+	btn.Parent = gui
+	Theme.addCorner(btn, UDim.new(1, 0))
+	local stroke = Theme.addStroke(btn, Config.colors.white, 2, 0.2)
+
+	local txt = Instance.new("TextLabel")
+	txt.Size = UDim2.fromScale(1, 1)
+	txt.BackgroundTransparency = 1
+	txt.Text = "S"
+	txt.Font = Enum.Font.GothamBold
+	txt.TextSize = 28
+	txt.TextColor3 = Config.colors.white
+	txt.ZIndex = 101
+	txt.Parent = btn
+
+	State.ui.iconBtn = btn
+	State.ui.iconStroke = stroke
+
+	-- Multi-Touch Drag Contract
+	local dragging, activeInput, dragStart, startPos, targetPos, moved = false, nil, nil, nil, nil, false
+
+	btn.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			activeInput = input
+			moved = false
+			dragStart = input.Position
+			startPos = btn.AbsolutePosition
+			targetPos = startPos
+		end
+	end)
+
+	Utils.addConnection("IconDragMove", Services.UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == activeInput then
+			local delta = input.Position - dragStart
+			if delta.Magnitude > 5 then moved = true end
+			targetPos = Layout.clampPosition(startPos + Vector2.new(delta.X, delta.Y), Config.sizes.iconSize, Config.sizes.iconSize, Utils.getViewport())
+		end
+	end))
+
+	Utils.addConnection("IconDragEnd", Services.UserInputService.InputEnded:Connect(function(input)
+		if dragging and input == activeInput then
+			dragging = false
+			activeInput = nil
+			if not moved then
+				UI.toggleMenu()
+			else
+				gui:SetAttribute("IconPosX", btn.AbsolutePosition.X)
+				gui:SetAttribute("IconPosY", btn.AbsolutePosition.Y)
+			end
+		end
+	end))
+
+	Utils.addConnection("IconLerp", Services.RunService.RenderStepped:Connect(function()
+		if dragging and targetPos then
+			local cur = btn.AbsolutePosition
+			btn.Position = UDim2.fromOffset(Utils.lerp(cur.X, targetPos.X, 0.25), Utils.lerp(cur.Y, targetPos.Y, 0.25))
+		end
+	end))
+end
+
+function UI.buildPanelDecor(panel, m)
+	local decorFrame = Instance.new("Frame")
+	decorFrame.Name = "DecorFrame"
+	decorFrame.Size = UDim2.fromScale(1, 1)
+	decorFrame.BackgroundTransparency = 1
+	decorFrame.ClipsDescendants = true
+	decorFrame.ZIndex = 1
+	decorFrame.Parent = panel
+	State.ui.decorFrame = decorFrame
+
+	local treeHolder = Instance.new("Frame")
+	treeHolder.Size = UDim2.fromOffset(90, 110)
+	treeHolder.Position = UDim2.new(0, 12, 1, -118)
+	treeHolder.BackgroundTransparency = 1
+	treeHolder.ZIndex = 1
+	treeHolder.Parent = decorFrame
+	State.ui.treeFrame = treeHolder
+
+	local treeColors = { Color3.fromRGB(22, 101, 52), Color3.fromRGB(21, 128, 61), Color3.fromRGB(34, 197, 94) }
+	for i = 1, 3 do
+		local tier = Instance.new("Frame")
+		tier.Size = UDim2.fromOffset(74 - (i - 1) * 18, 28)
+		tier.AnchorPoint = Vector2.new(0.5, 0)
+		tier.Position = UDim2.new(0.5, 0, 0, 74 - (i - 1) * 24)
+		tier.BackgroundColor3 = treeColors[i]
+		tier.BackgroundTransparency = 0.55
+		tier.BorderSizePixel = 0
+		tier.ZIndex = 1
+		tier.Parent = treeHolder
+		Theme.addCorner(tier, 6)
+	end
+
+	local star = Instance.new("TextLabel")
+	star.Size = UDim2.fromOffset(24, 24)
+	star.AnchorPoint = Vector2.new(0.5, 0.5)
+	star.Position = UDim2.new(0.5, 0, 0, 16)
+	star.BackgroundTransparency = 1
+	star.Text = "⭐"
+	star.TextSize = 18
+	star.ZIndex = 2
+	star.Parent = treeHolder
+	local starScale = Instance.new("UIScale")
+	starScale.Parent = star
+	State.ui.starScale = starScale
+
+	local ornColors = { Config.colors.neon, Config.colors.neonBright, Config.colors.iceBlue, Config.colors.gold, Config.colors.red }
+	for i = 1, Config.ornamentsMax do
+		local d = math.random(20, 50)
+		local orb = Instance.new("Frame")
+		orb.Size = UDim2.fromOffset(d, d)
+		orb.Position = UDim2.fromOffset(math.random(0, math.max(10, m.panelW - d)), math.random(58, math.max(68, m.panelH - d)))
+		orb.BackgroundColor3 = ornColors[((i - 1) % #ornColors) + 1]
+		orb.BackgroundTransparency = 0.78
+		orb.BorderSizePixel = 0
+		orb.ZIndex = 1
+		orb.Parent = decorFrame
+		Theme.addCorner(orb, UDim.new(1, 0))
+		table.insert(ornaments, { Frame = orb, phase = math.random() * math.pi * 2 })
+	end
+
+	for i = 1, 15 do
+		local dot = Instance.new("Frame")
+		dot.Size = UDim2.fromOffset(3, 3)
+		dot.Position = UDim2.new(i / 16, 0, 0, 58 + math.sin(i * 0.8) * 5)
+		dot.BackgroundColor3 = ornColors[((i - 1) % #ornColors) + 1]
+		dot.BorderSizePixel = 0
+		dot.ZIndex = 2
+		dot.Parent = decorFrame
+		Theme.addCorner(dot, UDim.new(1, 0))
+	end
+
+	local snowLayer = Instance.new("Frame")
+	snowLayer.Size = UDim2.fromScale(1, 1)
+	snowLayer.BackgroundTransparency = 1
+	snowLayer.ClipsDescendants = true
+	snowLayer.ZIndex = 5
+	snowLayer.Parent = decorFrame
+	State.ui.snowLayer = snowLayer
+
+	for _ = 1, Config.snowMax do
+		local f = Instance.new("TextLabel")
+		f.Size = UDim2.fromOffset(14, 14)
+		f.BackgroundTransparency = 1
+		f.Text = "❄"
+		f.TextColor3 = Config.colors.frostWhite
+		f.TextTransparency = math.random(2, 6) / 10
+		f.TextSize = math.random(10, 15)
+		f.ZIndex = 5
+		f.Parent = snowLayer
+		table.insert(snowflakes, {
+			label = f,
+			pos = Vector2.new(math.random(0, m.panelW), math.random(0, m.panelH)),
+			speed = math.random(20, 80),
+			rot = math.random(0, 360),
+			rotSpeed = math.random(-60, 60),
+			phase = math.random() * math.pi * 2,
+			amp = math.random(8, 22),
+		})
+	end
+end
+
+function UI.createMainPanel()
+	local gui = State.ui.screenGui
+	local m = Layout.getMetrics()
+
+	local panel = Instance.new("Frame")
+	panel.Name = "MainPanel"
+	panel.Size = UDim2.fromOffset(m.panelW, m.panelH)
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.5)
+	panel.BackgroundColor3 = Config.colors.bgDark
+	panel.BackgroundTransparency = 0.15
+	panel.ClipsDescendants = true
+	panel.Visible = false
+	panel.ZIndex = 20
+	panel.Parent = gui
+	Theme.addCorner(panel, 10)
+	Theme.addGradient(panel, {
+		ColorSequenceKeypoint.new(0, Config.colors.bgDark),
+		ColorSequenceKeypoint.new(1, Config.colors.bgMid),
+	}, 90)
+	local panelStroke = Theme.addStroke(panel, Config.colors.neon, 1.5, 0.2)
+	State.ui.panel = panel
+	State.ui.panelStroke = panelStroke
+
+	UI.buildPanelDecor(panel, m)
+
+	local header = Instance.new("Frame")
+	header.Size = UDim2.new(1, 0, 0, 56)
+	header.BackgroundTransparency = 1
+	header.ZIndex = 30
+	header.Parent = panel
+
+	local headerTitle = Instance.new("TextLabel")
+	headerTitle.Size = UDim2.fromOffset(200, 36)
+	headerTitle.Position = UDim2.fromOffset(14, 10)
+	headerTitle.BackgroundTransparency = 1
+	headerTitle.Text = "Synt4xErr0r ❄"
+	headerTitle.Font = Enum.Font.GothamBold
+	headerTitle.TextSize = 20
+	headerTitle.TextColor3 = Config.colors.white
+	headerTitle.TextXAlignment = Enum.TextXAlignment.Left
+	headerTitle.ZIndex = 31
+	headerTitle.Parent = header
+
+	local minBtn = Instance.new("TextButton")
+	minBtn.Size = UDim2.fromOffset(36, 36)
+	minBtn.Position = UDim2.new(1, -46, 0, 10)
+	minBtn.BackgroundColor3 = Config.colors.bgMid
+	minBtn.Text = "−"
+	minBtn.Font = Enum.Font.GothamBold
+	minBtn.TextSize = 20
+	minBtn.TextColor3 = Config.colors.neonBright
+	minBtn.ZIndex = 31
+	minBtn.Parent = header
+	Theme.addCorner(minBtn, UDim.new(1, 0))
+	Theme.addStroke(minBtn, Config.colors.neon, 1.5, 0.2)
+	minBtn.MouseButton1Click:Connect(function() UI.toggleMenu() end)
+
+	local garlandColors = { Config.colors.neon, Config.colors.neonBright, Config.colors.iceBlue, Config.colors.gold, Config.colors.green }
+	for i = 1, 20 do
+		local gDot = Instance.new("Frame")
+		gDot.Size = UDim2.fromOffset(4, 4)
+		gDot.Position = UDim2.new((i - 0.5) / 20, -2, 0, 52)
+		gDot.BackgroundColor3 = garlandColors[((i - 1) % #garlandColors) + 1]
+		gDot.BorderSizePixel = 0
+		gDot.ZIndex = 31
+		gDot.Parent = header
+		Theme.addCorner(gDot, UDim.new(1, 0))
+	end
+
+	-- Multi-Touch Drag Contract для шапки
+	local dragging, activeInput, dragStart, startCenter, targetCenter = false, nil, nil, nil, nil
+	header.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			activeInput = input
+			dragStart = input.Position
+			local abs, sz = panel.AbsolutePosition, panel.AbsoluteSize
+			startCenter = Vector2.new(abs.X + sz.X * 0.5, abs.Y + sz.Y * 0.5)
+			targetCenter = startCenter
+		end
+	end)
+
+	Utils.addConnection("PanelDragMove", Services.UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == activeInput then
+			local delta = input.Position - dragStart
+			local vpNow, sz = Utils.getViewport(), panel.AbsoluteSize
+			targetCenter = Vector2.new(
+				math.clamp(startCenter.X + delta.X, sz.X * 0.5, math.max(sz.X * 0.5, vpNow.X - sz.X * 0.5)),
+				math.clamp(startCenter.Y + delta.Y, sz.Y * 0.5, math.max(sz.Y * 0.5, vpNow.Y - sz.Y * 0.5))
+			)
+		end
+	end))
+
+	Utils.addConnection("PanelDragEnd", Services.UserInputService.InputEnded:Connect(function(input)
+		if dragging and input == activeInput then
+			dragging = false
+			activeInput = nil
+		end
+	end))
+
+	Utils.addConnection("PanelLerp", Services.RunService.RenderStepped:Connect(function()
+		if dragging and targetCenter and panel.Visible then
+			local abs, sz = panel.AbsolutePosition, panel.AbsoluteSize
+			local cur = Vector2.new(abs.X + sz.X * 0.5, abs.Y + sz.Y * 0.5)
+			panel.Position = UDim2.fromOffset(Utils.lerp(cur.X, targetCenter.X, 0.3), Utils.lerp(cur.Y, targetCenter.Y, 0.3))
+		end
+	end))
+
+	local catScroll = Instance.new("ScrollingFrame")
+	catScroll.Name = "CategoryColumn"
+	catScroll.Size = UDim2.new(0, m.cellW, 1, -56)
+	catScroll.Position = UDim2.new(0, 0, 0, 56)
+	catScroll.BackgroundTransparency = 1
+	catScroll.ScrollBarThickness = 3
+	catScroll.ScrollBarImageColor3 = Config.colors.neon
+	catScroll.BorderSizePixel = 0
+	catScroll.ZIndex = 25
+	catScroll.Parent = panel
+
+	local catLayout = Instance.new("UIListLayout")
+	catLayout.Padding = UDim.new(0, 4)
+	catLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	catLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	catLayout.Parent = catScroll
+
+	local catPad = Instance.new("UIPadding")
+	catPad.PaddingTop = UDim.new(0, 4)
+	catPad.PaddingBottom = UDim.new(0, 4)
+	catPad.Parent = catScroll
+	State.ui.categoryScroll = catScroll
+
+	local searchFrame = Instance.new("Frame")
+	searchFrame.Name = "SearchBar"
+	searchFrame.Size = UDim2.new(1, -m.cellW, 0, 40)
+	searchFrame.Position = UDim2.new(0, m.cellW, 0, 58)
+	searchFrame.BackgroundTransparency = 1
+	searchFrame.ZIndex = 25
+	searchFrame.Parent = panel
+	State.ui.searchFrame = searchFrame
+
+	local searchBox = Instance.new("TextBox")
+	searchBox.Size = UDim2.new(1, -20, 0, 32)
+	searchBox.Position = UDim2.fromOffset(10, 4)
+	searchBox.BackgroundColor3 = Config.colors.bgMid
+	searchBox.BackgroundTransparency = 0.2
+	searchBox.Text = ""
+	searchBox.PlaceholderText = "Поиск..."
+	searchBox.PlaceholderColor3 = Config.colors.lavender
+	searchBox.TextColor3 = Config.colors.white
+	searchBox.Font = Enum.Font.Gotham
+	searchBox.TextSize = m.bodySize
+	searchBox.ClearTextOnFocus = false
+	searchBox.ZIndex = 26
+	searchBox.Parent = searchFrame
+	Theme.addCorner(searchBox, 8)
+	Theme.addStroke(searchBox, Config.colors.neon, 1, 0.3)
+	State.ui.searchBox = searchBox
+
+	local featScroll = Instance.new("ScrollingFrame")
+	featScroll.Name = "FeaturePanel"
+	featScroll.Size = UDim2.new(1, -m.cellW, 1, -100)
+	featScroll.Position = UDim2.new(0, m.cellW, 0, 100)
+	featScroll.BackgroundTransparency = 1
+	featScroll.ScrollBarThickness = 3
+	featScroll.ScrollBarImageColor3 = Config.colors.neon
+	featScroll.BorderSizePixel = 0
+	featScroll.ZIndex = 25
+	featScroll.Parent = panel
+
+	local featLayout = Instance.new("UIListLayout")
+	featLayout.Padding = UDim.new(0, 6)
+	featLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	featLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	featLayout.Parent = featScroll
+
+	local featPad = Instance.new("UIPadding")
+	featPad.PaddingTop = UDim.new(0, 4)
+	featPad.PaddingBottom = UDim.new(0, 8)
+	featPad.Parent = featScroll
+	State.ui.featureScroll = featScroll
+
+	local searchScroll = Instance.new("ScrollingFrame")
+	searchScroll.Name = "SearchResults"
+	searchScroll.Size = UDim2.new(1, -m.cellW, 1, -100)
+	searchScroll.Position = UDim2.new(0, m.cellW, 0, 100)
+	searchScroll.BackgroundTransparency = 1
+	searchScroll.ScrollBarThickness = 3
+	searchScroll.ScrollBarImageColor3 = Config.colors.neonBright
+	searchScroll.BorderSizePixel = 0
+	searchScroll.Visible = false
+	searchScroll.ZIndex = 26
+	searchScroll.Parent = panel
+
+	local sLayout = Instance.new("UIListLayout")
+	sLayout.Padding = UDim.new(0, 6)
+	sLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	sLayout.Parent = searchScroll
+	State.ui.searchScroll = searchScroll
+
+	featLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		featScroll.CanvasSize = UDim2.fromOffset(0, featLayout.AbsoluteContentSize.Y + 12)
+	end)
+	sLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		searchScroll.CanvasSize = UDim2.fromOffset(0, sLayout.AbsoluteContentSize.Y + 12)
+	end)
+end
+
+function UI.toggleMenu()
+	if not State.loaded or not State.ui.panel then return end
+	local panel = State.ui.panel
+	local m = Layout.getMetrics()
+	State.menuOpen = not State.menuOpen
+
+	if State.menuOpen then
+		panel.Visible = true
+		if State.ui.decorFrame then State.ui.decorFrame.Visible = true end
+		panel.Size = UDim2.fromOffset(m.panelW * 0.4, m.panelH * 0.6)
+		panel.BackgroundTransparency = 1
+		Utils.tween(panel, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Size = UDim2.fromOffset(m.panelW, m.panelH),
+			BackgroundTransparency = 0.15,
+		})
+	else
+		Utils.tween(panel, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Size = UDim2.fromOffset(m.panelW * 0.4, m.panelH * 0.6),
+			BackgroundTransparency = 1,
+		})
+		task.delay(0.19, function()
+			if not State.menuOpen and panel then
+				panel.Visible = false
+				if State.ui.decorFrame then State.ui.decorFrame.Visible = false end
+			end
+		end)
+	end
+end
+
+-- ============================================
+-- 7. FEATURES (85 ФУНКЦИЙ, 14 КАТЕГОРИЙ)
+-- ============================================
+local Features = {}
+
+local function makeFeature(def)
+	local f = {
+		name = def.name,
+		icon = def.icon or "•",
+		kind = def.kind or "toggle",
+		min = def.min,
+		max = def.max,
+		default = def.default,
+		sliderKey = def.sliderKey,
+		hasTextBox = def.hasTextBox,
+		hasDropdown = def.hasDropdown,
+		onEnable = def.onEnable,
+		onDisable = def.onDisable,
+		onUpdate = def.onUpdate,
+		onAction = def.onAction,
+	}
+
+	function f.Enable()
+		if State.functions[f.name] then return end
+		State.functions[f.name] = true
+		if f.onEnable then
+			local ok = Utils.pcallW(f.onEnable)
+			if not ok then State.functions[f.name] = false end
+		end
+	end
+
+	function f.Disable()
+		State.functions[f.name] = false
+		if f.onDisable then Utils.pcallW(f.onDisable) end
+	end
+
+	function f.Update(dt)
+		if State.functions[f.name] and f.onUpdate then Utils.pcallW(f.onUpdate, dt) end
+	end
+
+	function f.Toggle()
+		if f.kind == "button" then
+			if f.onAction then Utils.pcallW(f.onAction) end
+			return
+		end
+		if State.functions[f.name] then f.Disable() else f.Enable() end
+	end
+
+	return f
+end
+
+-- Вспомогательные функции
+local function getMurderer()
+	for _, p in ipairs(Services.Players:GetPlayers()) do
+		if Utils.hasTool(p, "Knife") then return p end
+	end
+	return State.round.murderer
+end
+
+local function getSheriff()
+	for _, p in ipairs(Services.Players:GetPlayers()) do
+		if Utils.hasTool(p, "Gun") or Utils.hasTool(p, "Revolver") then return p end
+	end
+	return State.round.sheriff
+end
+
+local function clearHighlights()
+	for p, hl in pairs(State.highlights) do
+		Utils.safeDestroy(hl)
+		State.highlights[p] = nil
+	end
+end
+
+local function clearBillboards()
+	for p, bb in pairs(State.billboards) do
+		Utils.safeDestroy(bb)
+		State.billboards[p] = nil
+	end
+end
+
+local function ensureNamecallHook()
+	if State._namecallHooked or not hookmetamethod then return State._namecallHooked end
+	local ok = pcall(function()
+		local oldNC
+		oldNC = hookmetamethod(game, "__namecall", function(self, ...)
+			local method = getnamecallmethod()
+			if State.functions["Anti-Kick"] and self == LocalPlayer and method == "Kick" then
+				Utils.log("Blocked Kick")
+				return nil
+			end
+			if State.functions["Knife Silent Aim"] and method == "FireServer" and string.find(string.lower(self.Name), "throw", 1, true) then
+				local args = { ... }
+				local target = getSheriff()
+				if not target or target == LocalPlayer or not Utils.isAlive(target) then
+					for _, p in ipairs(Services.Players:GetPlayers()) do
+						if p ~= LocalPlayer and Utils.isAlive(p) then target = p break end
+					end
+				end
+				if target and target ~= LocalPlayer and Utils.isAlive(target) then
+					local head = target.Character and target.Character:FindFirstChild("Head")
+					if head and typeof(args[1]) == "Vector3" then
+						args[1] = head.Position
+						return oldNC(self, table.unpack(args))
+					end
+				end
+			end
+			return oldNC(self, ...)
+		end)
+		State._namecallHooked = true
+	end)
+	return ok and State._namecallHooked
+end
+
+local function updateStatTrackerText()
+	if State.ui.statLabel then
+		State.ui.statLabel.Text = string.format(
+			"Kills: %d | Deaths: %d\nWins: %d | Rounds: %d",
+			State.stats.kills, State.stats.deaths, State.stats.wins, State.stats.rounds
+		)
+	end
+end
+
+local function pushKillFeedEntry(msg)
+	if not State.functions["Kill Feed"] or not State.ui.killFeedFrame then return end
+	pcall(function()
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -8, 0, 18)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = msg
+		lbl.Font = Enum.Font.GothamSemibold
+		lbl.TextSize = 12
+		lbl.TextColor3 = Config.colors.white
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.ZIndex = 82
+		lbl.Parent = State.ui.killFeedFrame
+		local count = 0
+		for _, ch in ipairs(State.ui.killFeedFrame:GetChildren()) do
+			if ch:IsA("TextLabel") then count = count + 1 end
+		end
+		if count > 10 then
+			for _, ch in ipairs(State.ui.killFeedFrame:GetChildren()) do
+				if ch:IsA("TextLabel") then Utils.safeDestroy(ch) break end
+			end
+		end
+		task.delay(8, function()
+			if lbl and lbl.Parent then
+				Utils.tween(lbl, TweenInfo.new(0.4), { TextTransparency = 1 })
+				task.wait(0.45)
+				Utils.safeDestroy(lbl)
+			end
+		end)
+	end)
+end
+
+-- ---------- 🎯 MAIN (4) ----------
+Features["Auto Role"] = makeFeature({
+	name = "Auto Role",
+	icon = "🎯",
+	onEnable = function()
+		local initRole = Utils.getPlayerRole(LocalPlayer)
+		State.round.role = initRole
+		if State.round.active then UI.notify(string.format("Роль: %s", initRole), "info") end
+		Utils.addConnection("AutoRoleLoop", Services.RunService.Heartbeat:Connect(function()
+			local role = Utils.getPlayerRole(LocalPlayer)
+			if State.round.role ~= role then
+				State.round.role = role
+				if State.round.active then UI.notify(string.format("Роль: %s", role), "info") end
+			end
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("AutoRoleLoop")
+		State.round.role = nil
+	end,
+})
+
+local spectateIndex = 1
+Features["Spectate"] = makeFeature({
+	name = "Spectate",
+	icon = "🎥",
+	onEnable = function()
+		local list = {}
+		for _, p in ipairs(Services.Players:GetPlayers()) do
+			if p ~= LocalPlayer and Utils.isAlive(p) then table.insert(list, p) end
+		end
+		if #list == 0 then
+			UI.notify("Нет живых игроков", "error")
+			Features["Spectate"].Disable()
+			return
+		end
+		spectateIndex = ((spectateIndex - 1) % #list) + 1
+		local target = list[spectateIndex]
+		spectateIndex = spectateIndex + 1
+		UI.notify(string.format("Наблюдение: %s", target.Name), "info")
+		Utils.addConnection("SpectateLoop", Services.RunService.Heartbeat:Connect(function()
+			local c = Utils.getCamera()
+			if not c then return end
+			if Utils.isAlive(target) then
+				local _, hum = Utils.getCharacter(target)
+				if hum then
+					pcall(function()
+						c.CameraType = Enum.CameraType.Custom
+						c.CameraSubject = hum
+					end)
+				end
+			else
+				Features["Spectate"].Disable()
+			end
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("SpectateLoop")
+		local cam = Utils.getCamera()
+		local _, hum = Utils.getCharacter(LocalPlayer)
+		if cam and hum then
+			pcall(function()
+				cam.CameraType = Enum.CameraType.Custom
+				cam.CameraSubject = hum
+			end)
+		end
+	end,
+})
+
+Features["Camera Lock"] = makeFeature({
+	name = "Camera Lock",
+	icon = "🔒",
+	onEnable = function()
+		Utils.addConnection("CameraLock", Services.RunService.Heartbeat:Connect(function()
+			local target = getMurderer()
+			if not target or target == LocalPlayer or not Utils.isAlive(target) then return end
+			local cam = Utils.getCamera()
+			local head = target.Character and target.Character:FindFirstChild("Head")
+			if cam and head then
+				pcall(function() cam.CFrame = CFrame.lookAt(cam.CFrame.Position, head.Position) end)
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("CameraLock") end,
+})
+
+local function showRoleBannerUI(mName, sName, predName)
+	Utils.pcallW(function()
+		if not State.ui.roleBanner then
+			local rb = Instance.new("Frame")
+			rb.Name = "RoleBanner"
+			rb.Size = UDim2.fromOffset(260, 80)
+			rb.AnchorPoint = Vector2.new(1, 1)
+			rb.Position = UDim2.new(1, -20, 1, 100)
+			rb.BackgroundColor3 = Config.colors.bgDark
+			rb.BackgroundTransparency = 0.15
+			rb.ZIndex = 80
+			rb.Parent = State.ui.screenGui
+			Theme.addCorner(rb, 10)
+			Theme.addStroke(rb, Config.colors.neon, 1.5, 0.2)
+
+			local mLbl = Instance.new("TextLabel")
+			mLbl.Name = "MurderLabel"
+			mLbl.Size = UDim2.new(1, -16, 0, 24)
+			mLbl.Position = UDim2.fromOffset(8, 6)
+			mLbl.BackgroundTransparency = 1
+			mLbl.Font = Enum.Font.GothamBold
+			mLbl.TextSize = 14
+			mLbl.TextColor3 = Config.colors.red
+			mLbl.TextXAlignment = Enum.TextXAlignment.Left
+			mLbl.ZIndex = 81
+			mLbl.Parent = rb
+
+			local sLbl = Instance.new("TextLabel")
+			sLbl.Name = "SheriffLabel"
+			sLbl.Size = UDim2.new(1, -16, 0, 24)
+			sLbl.Position = UDim2.fromOffset(8, 30)
+			sLbl.BackgroundTransparency = 1
+			sLbl.Font = Enum.Font.GothamBold
+			sLbl.TextSize = 14
+			sLbl.TextColor3 = Config.colors.blue
+			sLbl.TextXAlignment = Enum.TextXAlignment.Left
+			sLbl.ZIndex = 81
+			sLbl.Parent = rb
+
+			local pLbl = Instance.new("TextLabel")
+			pLbl.Name = "PredictLabel"
+			pLbl.Size = UDim2.new(1, -16, 0, 20)
+			pLbl.Position = UDim2.fromOffset(8, 54)
+			pLbl.BackgroundTransparency = 1
+			pLbl.Font = Enum.Font.GothamSemibold
+			pLbl.TextSize = 12
+			pLbl.TextColor3 = Config.colors.gold
+			pLbl.TextXAlignment = Enum.TextXAlignment.Left
+			pLbl.ZIndex = 81
+			pLbl.Parent = rb
+
+			State.ui.roleBanner = rb
+		end
+		local rb = State.ui.roleBanner
+		rb.MurderLabel.Text = string.format("🔪 Murder: %s", mName or "???")
+		rb.SheriffLabel.Text = string.format("👮 Sheriff: %s", sName or "???")
+		rb.PredictLabel.Text = predName and string.format("Predicted: %s", predName) or ""
+		Utils.tween(rb, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = UDim2.new(1, -20, 1, -20),
+		})
+		task.delay(8, function()
+			if rb and rb.Parent then
+				Utils.tween(rb, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Position = UDim2.new(1, -20, 1, 100),
+				})
+			end
+		end)
+	end)
+end
+
+Features["Role Banner"] = makeFeature({
+	name = "Role Banner",
+	icon = "🎭",
+	onEnable = function()
+		if State.round.active then
+			local m, s = getMurderer(), getSheriff()
+			showRoleBannerUI(m and m.Name, s and s.Name, State.round.predictedMurderer and State.round.predictedMurderer.Name)
+		end
+	end,
+	onDisable = function()
+		if State.ui.roleBanner then
+			Utils.tween(State.ui.roleBanner, TweenInfo.new(0.3), { Position = UDim2.new(1, -20, 1, 100) })
+			task.delay(0.35, function()
+				Utils.safeDestroy(State.ui.roleBanner)
+				State.ui.roleBanner = nil
+			end)
+		end
+	end,
+})
+
+-- ---------- 👁️ ESP (8) ----------
+local function updatePlayerESP()
+	if not State.round.active then clearHighlights() return end
+	local allOn = State.functions["ESP"]
+	local murdOn = State.functions["Murderer ESP"]
+	local sherOn = State.functions["Sheriff ESP"]
+	local innoOn = State.functions["Innocent ESP"]
+	if not (allOn or murdOn or sherOn or innoOn) then clearHighlights() return end
+
+	for _, p in ipairs(Services.Players:GetPlayers()) do
+		if p ~= LocalPlayer then
+			local role = Utils.getPlayerRole(p)
+			local show = allOn or (murdOn and role == "Murderer") or (sherOn and role == "Sheriff") or (innoOn and role == "Innocent")
+			local char = p.Character
+			if show and char and Utils.isAlive(p) then
+				local hl = State.highlights[p]
+				if not hl or hl.Parent ~= char then
+					Utils.safeDestroy(hl)
+					pcall(function()
+						hl = Instance.new("Highlight")
+						hl.Name = "Synt4xESP"
+						hl.FillTransparency = 0.6
+						hl.OutlineTransparency = 0.1
+						hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+						hl.Parent = char
+						State.highlights[p] = hl
+					end)
+				end
+				if hl then
+					local col = Utils.getRoleColor(role)
+					pcall(function() hl.FillColor = col hl.OutlineColor = col end)
+				end
+			elseif State.highlights[p] then
+				Utils.safeDestroy(State.highlights[p])
+				State.highlights[p] = nil
+			end
+		end
+	end
+end
+
+local espTimer = 0
+local function ensureESPLoop()
+	if State.connections["ESPMaster"] then return end
+	Utils.addConnection("ESPMaster", Services.RunService.Heartbeat:Connect(function(dt)
+		espTimer = espTimer + dt
+		if espTimer >= 0.5 then
+			espTimer = 0
+			Utils.pcallW(updatePlayerESP)
+		end
+	end))
+end
+
+local function checkStopESPLoop()
+	if not (State.functions["ESP"] or State.functions["Murderer ESP"] or State.functions["Sheriff ESP"] or State.functions["Innocent ESP"]) then
+		Utils.disconnect("ESPMaster")
+		clearHighlights()
+	end
+end
+
+Features["ESP"] = makeFeature({ name = "ESP", icon = "👁", onEnable = ensureESPLoop, onDisable = checkStopESPLoop })
+Features["Murderer ESP"] = makeFeature({ name = "Murderer ESP", icon = "🔪", onEnable = ensureESPLoop, onDisable = checkStopESPLoop })
+Features["Sheriff ESP"] = makeFeature({ name = "Sheriff ESP", icon = "👮", onEnable = ensureESPLoop, onDisable = checkStopESPLoop })
+Features["Innocent ESP"] = makeFeature({ name = "Innocent ESP", icon = "🛡", onEnable = ensureESPLoop, onDisable = checkStopESPLoop })
+
+local itemEspHighlights = {}
+Features["Gun/Knife ESP"] = makeFeature({
+	name = "Gun/Knife ESP",
+	icon = "🔫",
+	onEnable = function()
+		local acc = 0
+		Utils.addConnection("WeaponESP", Services.RunService.Heartbeat:Connect(function(dt)
+			acc = acc + dt
+			if acc < 0.5 then return end
+			acc = 0
+			pcall(function()
+				for obj, hl in pairs(itemEspHighlights) do
+					if not obj or not obj.Parent then Utils.safeDestroy(hl) itemEspHighlights[obj] = nil end
+				end
+				for _, obj in ipairs(workspace:GetDescendants()) do
+					if (obj:IsA("Tool") or obj:IsA("Model")) and not Services.Players:GetPlayerFromCharacter(obj.Parent) then
+						local n = string.lower(obj.Name)
+						local isGun = string.find(n, "gun", 1, true) or string.find(n, "revolver", 1, true) or obj.Name == "GunDrop"
+						local isKnife = string.find(n, "knife", 1, true)
+						if (isGun or isKnife) and not itemEspHighlights[obj] then
+							local hl = Instance.new("Highlight")
+							hl.FillColor = isGun and Config.colors.orange or Config.colors.red
+							hl.OutlineColor = hl.FillColor
+							hl.FillTransparency = 0.7
+							hl.OutlineTransparency = 0.2
+							hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+							hl.Parent = obj
+							itemEspHighlights[obj] = hl
+						end
+					end
+				end
+			end)
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("WeaponESP")
+		for _, hl in pairs(itemEspHighlights) do Utils.safeDestroy(hl) end
+		itemEspHighlights = {}
+	end,
+})
+
+local coinHighlights = {}
+Features["Coin ESP"] = makeFeature({
+	name = "Coin ESP",
+	icon = "🪙",
+	onEnable = function()
+		local acc = 0
+		Utils.addConnection("CoinESP", Services.RunService.Heartbeat:Connect(function(dt)
+			acc = acc + dt
+			if acc < 0.5 then return end
+			acc = 0
+			pcall(function()
+				for obj, hl in pairs(coinHighlights) do
+					if not obj or not obj.Parent then Utils.safeDestroy(hl) coinHighlights[obj] = nil end
+				end
+				for _, obj in ipairs(workspace:GetDescendants()) do
+					if (obj:IsA("Model") or obj:IsA("BasePart")) and string.find(string.lower(obj.Name), "coin", 1, true) then
+						if not coinHighlights[obj] then
+							local hl = Instance.new("Highlight")
+							hl.FillColor = Config.colors.gold
+							hl.OutlineColor = Config.colors.gold
+							hl.FillTransparency = 0.7
+							hl.OutlineTransparency = 0.2
+							hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+							hl.Parent = obj
+							coinHighlights[obj] = hl
+						end
+					end
+				end
+			end)
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("CoinESP")
+		for _, hl in pairs(coinHighlights) do Utils.safeDestroy(hl) end
+		coinHighlights = {}
+	end,
+})
+
+Features["Name ESP"] = makeFeature({
+	name = "Name ESP",
+	icon = "🏷",
+	onEnable = function()
+		local acc = 0
+		Utils.addConnection("NameESP", Services.RunService.Heartbeat:Connect(function(dt)
+			acc = acc + dt
+			if acc < 0.5 then return end
+			acc = 0
+			if not State.round.active then clearBillboards() return end
+			for _, p in ipairs(Services.Players:GetPlayers()) do
+				if p ~= LocalPlayer and Utils.isAlive(p) then
+					local head = p.Character and p.Character:FindFirstChild("Head")
+					if head then
+						local bb = State.billboards[p]
+						if not bb or bb.Parent ~= head then
+							Utils.safeDestroy(bb)
+							pcall(function()
+								bb = Instance.new("BillboardGui")
+								bb.Size = UDim2.fromOffset(200, 50)
+								bb.StudsOffset = Vector3.new(0, 2.5, 0)
+								bb.AlwaysOnTop = true
+								bb.MaxDistance = 200
+								bb.Parent = head
+								local lbl = Instance.new("TextLabel")
+								lbl.Size = UDim2.fromScale(1, 1)
+								lbl.BackgroundTransparency = 1
+								lbl.Font = Enum.Font.GothamBold
+								lbl.TextScaled = true
+								lbl.TextStrokeTransparency = 0.3
+								lbl.Parent = bb
+								State.billboards[p] = bb
+							end)
+						end
+						if bb then
+							local role = Utils.getPlayerRole(p)
+							local lbl = bb:FindFirstChildOfClass("TextLabel")
+							if lbl then
+								lbl.Text = string.format("%s [%s]", p.Name, role)
+								lbl.TextColor3 = Utils.getRoleColor(role)
+							end
+						end
+					end
+				elseif State.billboards[p] then
+					Utils.safeDestroy(State.billboards[p])
+					State.billboards[p] = nil
+				end
+			end
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("NameESP")
+		clearBillboards()
+	end,
+})
+
+Features["Sound ESP"] = makeFeature({
+	name = "Sound ESP",
+	icon = "🔊",
+	onEnable = function()
+		Utils.addConnection("SoundESP", Services.RunService.Heartbeat:Connect(function()
+			if not State.round.active then return end
+			local murd = getMurderer()
+			if not murd or murd == LocalPlayer or not Utils.isAlive(murd) then return end
+			local _, _, mRoot = Utils.getCharacter(murd)
+			local _, _, lRoot = Utils.getCharacter(LocalPlayer)
+			if not mRoot or not lRoot then return end
+			local dist = (mRoot.Position - lRoot.Position).Magnitude
+			if dist <= 30 then
+				local cd = math.clamp(dist / 30, 0.25, 1.0)
+				if tick() - State.cooldowns.sound >= cd then
+					State.cooldowns.sound = tick()
+					pcall(function()
+						local snd = Instance.new("Sound")
+						snd.SoundId = "rbxassetid://9119713951"
+						snd.Volume = 0.5
+						snd.Parent = Services.SoundService
+						Services.SoundService:PlayLocalSound(snd)
+						task.delay(0.6, function() Utils.safeDestroy(snd) end)
+					end)
+				end
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("SoundESP") end,
+})
+
+-- ---------- 🏃 PLAYER (13) ----------
+State.sliders["Fly Speed"] = 60
+local flyBV, flyBG, flyUpBtn, flyDownBtn
+local flyMoveY = 0
+
+Features["Fly"] = makeFeature({
+	name = "Fly",
+	icon = "🕊",
+	kind = "slider_toggle",
+	min = 20, max = 150, default = 60, sliderKey = "Fly Speed",
+	onEnable = function()
+		local char, hum, root = Utils.getCharacter(LocalPlayer)
+		if not char or not hum or not root then Features["Fly"].Disable() return end
+		pcall(function()
+			hum.PlatformStand = true
+			flyBV = Instance.new("BodyVelocity")
+			flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+			flyBV.P = 5000
+			flyBV.Velocity = Vector3.zero
+			flyBV.Parent = root
+			flyBG = Instance.new("BodyGyro")
+			flyBG.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+			flyBG.P = 5000
+			flyBG.CFrame = root.CFrame
+			flyBG.Parent = root
+
+			local gui = State.ui.screenGui
+			flyUpBtn = Instance.new("TextButton")
+			flyUpBtn.Size = UDim2.fromOffset(48, 48)
+			flyUpBtn.Position = UDim2.new(1, -70, 0.5, -54)
+			flyUpBtn.BackgroundColor3 = Config.colors.bgMid
+			flyUpBtn.BackgroundTransparency = 0.3
+			flyUpBtn.Text = "▲"
+			flyUpBtn.TextColor3 = Config.colors.white
+			flyUpBtn.TextSize = 20
+			flyUpBtn.ZIndex = 95
+			flyUpBtn.Parent = gui
+			Theme.addCorner(flyUpBtn, 24)
+			Theme.addStroke(flyUpBtn, Config.colors.neon, 1.5, 0.2)
+			flyUpBtn.MouseButton1Down:Connect(function() flyMoveY = 1 end)
+			flyUpBtn.MouseButton1Up:Connect(function() flyMoveY = 0 end)
+
+			flyDownBtn = Instance.new("TextButton")
+			flyDownBtn.Size = UDim2.fromOffset(48, 48)
+			flyDownBtn.Position = UDim2.new(1, -70, 0.5, 6)
+			flyDownBtn.BackgroundColor3 = Config.colors.bgMid
+			flyDownBtn.BackgroundTransparency = 0.3
+			flyDownBtn.Text = "▼"
+			flyDownBtn.TextColor3 = Config.colors.white
+			flyDownBtn.TextSize = 20
+			flyDownBtn.ZIndex = 95
+			flyDownBtn.Parent = gui
+			Theme.addCorner(flyDownBtn, 24)
+			Theme.addStroke(flyDownBtn, Config.colors.neon, 1.5, 0.2)
+			flyDownBtn.MouseButton1Down:Connect(function() flyMoveY = -1 end)
+			flyDownBtn.MouseButton1Up:Connect(function() flyMoveY = 0 end)
+		end)
+
+		Utils.addConnection("FlyLoop", Services.RunService.RenderStepped:Connect(function()
+			local _, h, r = Utils.getCharacter(LocalPlayer)
+			local cam = Utils.getCamera()
+			if not h or h.Health <= 0 or not r or not cam or not flyBV or not flyBG then
+				Features["Fly"].Disable()
+				return
+			end
+			local dir = Vector3.zero
+			local uis = Services.UserInputService
+			if uis:IsKeyDown(Enum.KeyCode.W) then dir = dir + cam.CFrame.LookVector end
+			if uis:IsKeyDown(Enum.KeyCode.S) then dir = dir - cam.CFrame.LookVector end
+			if uis:IsKeyDown(Enum.KeyCode.A) then dir = dir - cam.CFrame.RightVector end
+			if uis:IsKeyDown(Enum.KeyCode.D) then dir = dir + cam.CFrame.RightVector end
+			if uis:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0, 1, 0) end
+			if uis:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0, 1, 0) end
+			if h.MoveDirection.Magnitude > 0 and dir.Magnitude == 0 then dir = h.MoveDirection end
+			dir = dir + Vector3.new(0, flyMoveY, 0)
+			if dir.Magnitude > 0 then dir = dir.Unit end
+			pcall(function()
+				flyBV.Velocity = dir * (State.sliders["Fly Speed"] or 60)
+				flyBG.CFrame = cam.CFrame
+			end)
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("FlyLoop")
+		flyMoveY = 0
+		Utils.safeDestroy(flyBV) Utils.safeDestroy(flyBG)
+		Utils.safeDestroy(flyUpBtn) Utils.safeDestroy(flyDownBtn)
+		flyBV, flyBG, flyUpBtn, flyDownBtn = nil, nil, nil, nil
+		local char, hum, root = Utils.getCharacter(LocalPlayer)
+		if hum then pcall(function() hum.PlatformStand = false end) end
+		if root and char then
+			local hit = Utils.raycast(root.Position, Vector3.new(0, -15, 0), { char })
+			if hit then
+				Utils.tween(root, TweenInfo.new(0.3), { CFrame = CFrame.new(hit.Position + Vector3.new(0, 3, 0)) })
+			end
+		end
+	end,
+})
+
+Features["Noclip"] = makeFeature({
+	name = "Noclip",
+	icon = "👻",
+	onEnable = function()
+		Utils.addConnection("NoclipLoop", Services.RunService.Heartbeat:Connect(function()
+			local char, _, root = Utils.getCharacter(LocalPlayer)
+			if not char or not root then return end
+			pcall(function()
+				for _, part in ipairs(char:GetDescendants()) do
+					if part:IsA("BasePart") then part.CanCollide = false end
+				end
+				if root.Position.Y < -50 then root.CFrame = CFrame.new(root.Position.X, 20, root.Position.Z) end
+			end)
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("NoclipLoop")
+		local char = LocalPlayer.Character
+		if char then
+			pcall(function()
+				for _, part in ipairs(char:GetDescendants()) do
+					if part:IsA("BasePart") then part.CanCollide = true end
+				end
+			end)
+		end
+	end,
+})
+
+State.sliders["Speed Hack"] = 40
+Features["Speed Hack"] = makeFeature({
+	name = "Speed Hack",
+	icon = "⚡",
+	kind = "slider_toggle",
+	min = 16, max = 120, default = 40, sliderKey = "Speed Hack",
+	onEnable = function()
+		local _, hum = Utils.getCharacter(LocalPlayer)
+		if hum then Utils.tween(hum, TweenInfo.new(0.2), { WalkSpeed = State.sliders["Speed Hack"] or 40 }) end
+		Utils.addConnection("SpeedLoop", Services.RunService.Heartbeat:Connect(function()
+			local _, h = Utils.getCharacter(LocalPlayer)
+			local target = State.sliders["Speed Hack"] or 40
+			if h and math.abs(h.WalkSpeed - target) > 1 then pcall(function() h.WalkSpeed = target end) end
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("SpeedLoop")
+		local _, hum = Utils.getCharacter(LocalPlayer)
+		if hum then Utils.tween(hum, TweenInfo.new(0.2), { WalkSpeed = 16 }) end
+	end,
+})
+
+State.sliders["Jump Power"] = 50
+Features["Jump Power"] = makeFeature({
+	name = "Jump Power",
+	icon = "🦘",
+	kind = "slider_toggle",
+	min = 50, max = 500, default = 50, sliderKey = "Jump Power",
+	onEnable = function()
+		Utils.addConnection("JumpLoop", Services.RunService.Heartbeat:Connect(function()
+			local _, hum = Utils.getCharacter(LocalPlayer)
+			if hum then
+				pcall(function()
+					hum.UseJumpPower = true
+					hum.JumpPower = State.sliders["Jump Power"] or 50
+				end)
+			end
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("JumpLoop")
+		local _, hum = Utils.getCharacter(LocalPlayer)
+		if hum then pcall(function() hum.UseJumpPower = false hum.JumpPower = 50 end) end
+	end,
+})
+
+Features["Infinite Jump"] = makeFeature({
+	name = "Infinite Jump",
+	icon = "⏫",
+	onEnable = function()
+		Utils.addConnection("InfJump", Services.UserInputService.JumpRequest:Connect(function()
+			local _, hum = Utils.getCharacter(LocalPlayer)
+			if hum then pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end) end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("InfJump") end,
+})
+
+Features["TP Murder"] = makeFeature({
+	name = "TP Murder",
+	icon = "🔪",
+	kind = "button",
+	onAction = function()
+		if not State.round.active then UI.notify("Not in round", "error") return end
+		local murd = getMurderer()
+		if not murd or not Utils.isAlive(murd) then UI.notify("Murderer not found", "error") return end
+		local _, _, mRoot = Utils.getCharacter(murd)
+		local _, _, lRoot = Utils.getCharacter(LocalPlayer)
+		if mRoot and lRoot then pcall(function() lRoot.CFrame = mRoot.CFrame * CFrame.new(0, 0, 3) end) end
+	end,
+})
+
+Features["TP Sheriff"] = makeFeature({
+	name = "TP Sheriff",
+	icon = "👮",
+	kind = "button",
+	onAction = function()
+		if not State.round.active then UI.notify("Not in round", "error") return end
+		local sher = getSheriff()
+		if not sher then UI.notify("Sheriff not found", "error") return end
+		if sher == LocalPlayer then UI.notify("You are Sheriff", "info") return end
+		local _, _, sRoot = Utils.getCharacter(sher)
+		local _, _, lRoot = Utils.getCharacter(LocalPlayer)
+		if sRoot and lRoot then pcall(function() lRoot.CFrame = sRoot.CFrame * CFrame.new(0, 0, 3) end) end
+	end,
+})
+
+Features["TP Lobby"] = makeFeature({
+	name = "TP Lobby",
+	icon = "🏠",
+	kind = "button",
+	onAction = function()
+		if State.round.active then UI.notify("Round in progress", "error") return end
+		local _, _, lRoot = Utils.getCharacter(LocalPlayer)
+		local spawn = workspace:FindFirstChildOfClass("SpawnLocation") or workspace:FindFirstChild("Lobby", true)
+		if lRoot and spawn and spawn:IsA("BasePart") then
+			pcall(function() lRoot.CFrame = spawn.CFrame + Vector3.new(0, 5, 0) end)
+		else
+			UI.notify("Lobby spawn not found", "error")
+		end
+	end,
+})
+
+Features["TP Map"] = makeFeature({
+	name = "TP Map",
+	icon = "🗺",
+	kind = "button",
+	onAction = function()
+		if not State.round.active then UI.notify("Not in round", "error") return end
+		local _, _, lRoot = Utils.getCharacter(LocalPlayer)
+		if not lRoot then return end
+		local center = Utils.getMapBounds()
+		local hit = Utils.raycast(center + Vector3.new(0, 80, 0), Vector3.new(0, -160, 0), { LocalPlayer.Character })
+		pcall(function() lRoot.CFrame = CFrame.new(hit and (hit.Position + Vector3.new(0, 4, 0)) or (center + Vector3.new(0, 10, 0))) end)
+	end,
+})
+
+Features["Click TP"] = makeFeature({
+	name = "Click TP",
+	icon = "👆",
+	onEnable = function()
+		Utils.addConnection("ClickTP", Services.UserInputService.InputBegan:Connect(function(input, gp)
+			if gp then return end
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				local pos = input.Position
+				local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+				if pg and #pg:GetGuiObjectsAtPosition(pos.X, pos.Y) > 0 then return end
+				local cam = Utils.getCamera()
+				local char, _, root = Utils.getCharacter(LocalPlayer)
+				if not cam or not root then return end
+				local ray = cam:ViewportPointToRay(pos.X, pos.Y)
+				local hit = Utils.raycast(ray.Origin, ray.Direction * 1000, { char })
+				if hit and hit.Position.Y > -50 then
+					pcall(function() root.CFrame = CFrame.new(hit.Position + Vector3.new(0, 3, 0)) end)
+				end
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("ClickTP") end,
+})
+
+Features["Auto Reset"] = makeFeature({
+	name = "Auto Reset",
+	icon = "🔄",
+	kind = "button",
+	onAction = function()
+		local char, hum = Utils.getCharacter(LocalPlayer)
+		if char and hum and hum.Health > 0 then
+			pcall(function() hum.Health = 0 char:BreakJoints() end)
+		end
+	end,
+})
+
+Features["Anti-Void"] = makeFeature({
+	name = "Anti-Void",
+	icon = "🕳",
+	onEnable = function()
+		Utils.addConnection("AntiVoidLoop", Services.RunService.Heartbeat:Connect(function()
+			local char, _, root = Utils.getCharacter(LocalPlayer)
+			if root and root.Position.Y < -50 then
+				local center = Utils.getMapBounds()
+				local hit = Utils.raycast(center + Vector3.new(0, 80, 0), Vector3.new(0, -160, 0), { char })
+				pcall(function() root.CFrame = CFrame.new(hit and (hit.Position + Vector3.new(0, 4, 0)) or (center + Vector3.new(0, 12, 0))) end)
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("AntiVoidLoop") end,
+})
+
+Features["Safe Spot"] = makeFeature({
+	name = "Safe Spot",
+	icon = "☁",
+	kind = "button",
+	onAction = function()
+		local _, _, root = Utils.getCharacter(LocalPlayer)
+		if not root then return end
+		local center = Utils.getMapBounds()
+		pcall(function() root.CFrame = CFrame.new(center + Vector3.new(0, 65, 0)) end)
+	end,
+})
+
+-- ---------- 🔪 MURDERER (10) ----------
+Features["Kill All"] = makeFeature({
+	name = "Kill All",
+	icon = "💀",
+	kind = "button",
+	onAction = function()
+		if not Utils.hasTool(LocalPlayer, "Knife") then UI.notify("Вы не Murderer", "error") return end
+		task.spawn(function()
+			for _, p in ipairs(Services.Players:GetPlayers()) do
+				if p ~= LocalPlayer and Utils.isAlive(p) then
+					pcall(function() p.Character:BreakJoints() end)
+					task.wait(0.05)
+				end
+			end
+		end)
+	end,
+})
+
+State.sliders["Kill Aura Range"] = 15
+local killAuraDebounce = 0
+Features["Kill Aura"] = makeFeature({
+	name = "Kill Aura",
+	icon = "🌀",
+	kind = "slider_toggle",
+	min = 5, max = 50, default = 15, sliderKey = "Kill Aura Range",
+	onEnable = function()
+		Utils.addConnection("KillAuraLoop", Services.RunService.Heartbeat:Connect(function()
+			if not Utils.hasTool(LocalPlayer, "Knife") then Features["Kill Aura"].Disable() return end
+			if tick() - killAuraDebounce < 0.3 then return end
+			local _, _, lRoot = Utils.getCharacter(LocalPlayer)
+			if not lRoot then return end
+			local range = State.sliders["Kill Aura Range"] or 15
+			for _, p in ipairs(Services.Players:GetPlayers()) do
+				if p ~= LocalPlayer and Utils.isAlive(p) then
+					local _, _, tRoot = Utils.getCharacter(p)
+					if tRoot and (tRoot.Position - lRoot.Position).Magnitude <= range then
+						killAuraDebounce = tick()
+						pcall(function() p.Character:BreakJoints() end)
+						break
+					end
+				end
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("KillAuraLoop") end,
+})
+
+local killIdx = 1
+Features["Kill Player"] = makeFeature({
+	name = "Kill Player",
+	icon = "🎯",
+	kind = "button",
+	onAction = function()
+		if not Utils.hasTool(LocalPlayer, "Knife") then UI.notify("Вы не Murderer", "error") return end
+		local list = {}
+		for _, p in ipairs(Services.Players:GetPlayers()) do
+			if p ~= LocalPlayer and Utils.isAlive(p) then table.insert(list, p) end
+		end
+		if #list == 0 then UI.notify("Нет целей", "error") return end
+		killIdx = ((killIdx - 1) % #list) + 1
+		local target = list[killIdx]
+		killIdx = killIdx + 1
+		pcall(function() target.Character:BreakJoints() end)
+		UI.notify(string.format("Цель: %s", target.Name), "success")
+	end,
+})
+
+State.sliders["Sheriff Aim Smooth"] = 0.5
+Features["Sheriff Aimbot"] = makeFeature({
+	name = "Sheriff Aimbot",
+	icon = "🎯",
+	kind = "slider_toggle",
+	min = 0.1, max = 1.0, default = 0.5, sliderKey = "Sheriff Aim Smooth",
+	onEnable = function()
+		Utils.addConnection("SheriffAimbot", Services.RunService.RenderStepped:Connect(function()
+			if not Utils.hasTool(LocalPlayer, "Knife") then return end
+			local sher = getSheriff()
+			if not sher or not Utils.isAlive(sher) then return end
+			local head = sher.Character and sher.Character:FindFirstChild("Head")
+			local cam = Utils.getCamera()
+			if head and cam then
+				pcall(function() cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, head.Position), State.sliders["Sheriff Aim Smooth"] or 0.5) end)
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("SheriffAimbot") end,
+})
+
+Features["Knife Silent Aim"] = makeFeature({
+	name = "Knife Silent Aim",
+	icon = "🗡",
+	onEnable = function()
+		if not ensureNamecallHook() then
+			UI.notify("Silent Aim недоступен", "error")
+			Features["Knife Silent Aim"].Disable()
+		end
+	end,
+	onDisable = function() end,
+})
+
+local function applyFling(victim)
+	local _, _, vRoot = Utils.getCharacter(victim)
+	local _, _, lRoot = Utils.getCharacter(LocalPlayer)
+	if not vRoot or not lRoot then return end
+	pcall(function()
+		lRoot.Anchored = true
+		pcall(function() vRoot:SetNetworkOwner(nil) end)
+		local bv = Instance.new("BodyVelocity")
+		bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+		bv.Velocity = (vRoot.Position - lRoot.Position).Unit * 180 + Vector3.new(0, 120, 0)
+		bv.Parent = vRoot
+		local bav = Instance.new("BodyAngularVelocity")
+		bav.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+		bav.AngularVelocity = Vector3.new(0, 500, 0)
+		bav.Parent = vRoot
+		task.delay(0.3, function() Utils.safeDestroy(bv) Utils.safeDestroy(bav) end)
+		task.delay(0.5, function() if lRoot and lRoot.Parent then lRoot.Anchored = false end end)
+	end)
+end
+
+State.sliders["Fling Radius"] = 10
+local flingMurdDebounce = 0
+Features["Auto Fling Murderer"] = makeFeature({
+	name = "Auto Fling Murderer",
+	icon = "💨",
+	kind = "slider_toggle",
+	min = 5, max = 30, default = 10, sliderKey = "Fling Radius",
+	onEnable = function()
+		Utils.addConnection("AutoFlingMurd", Services.RunService.Heartbeat:Connect(function()
+			if tick() - flingMurdDebounce < 0.5 then return end
+			local murd = getMurderer()
+			if not murd or murd == LocalPlayer or not Utils.isAlive(murd) then return end
+			local _, _, mRoot = Utils.getCharacter(murd)
+			local _, _, lRoot = Utils.getCharacter(LocalPlayer)
+			if mRoot and lRoot and (mRoot.Position - lRoot.Position).Magnitude <= (State.sliders["Fling Radius"] or 10) then
+				flingMurdDebounce = tick()
+				applyFling(murd)
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("AutoFlingMurd") end,
+})
+
+Features["Fake Knife Throw"] = makeFeature({
+	name = "Fake Knife Throw",
+	icon = "🔪",
+	kind = "button",
+	onAction = function()
+		if not Utils.hasTool(LocalPlayer, "Knife") then UI.notify("Возьмите нож в руки", "error") return end
+		local target = getSheriff()
+		if not target or target == LocalPlayer or not Utils.isAlive(target) then
+			for _, p in ipairs(Services.Players:GetPlayers()) do
+				if p ~= LocalPlayer and Utils.isAlive(p) then target = p break end
+			end
+		end
+		if target and target.Character then
+			pcall(function() target.Character:BreakJoints() end)
+			UI.notify(string.format("Поражён: %s", target.Name), "success")
+		end
+	end,
+})
+
+Features["Break Gun"] = makeFeature({
+	name = "Break Gun",
+	icon = "💥",
+	onEnable = function()
+		Utils.addConnection("BreakGunLoop", Services.RunService.Heartbeat:Connect(function()
+			if not Utils.hasTool(LocalPlayer, "Knife") then return end
+			local sher = getSheriff()
+			if sher and sher.Character then
+				local gun = Utils.hasTool(sher, "Gun") or Utils.hasTool(sher, "Revolver")
+				if gun and gun.Parent == sher.Character then
+					pcall(function() gun.Parent = sher:FindFirstChildOfClass("Backpack") or gun.Parent end)
+				end
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("BreakGunLoop") end,
+})
+
+Features["Predict Murderer"] = makeFeature({
+	name = "Predict Murderer",
+	icon = "🔮",
+	onEnable = function()
+		State.predictScores = {}
+		local acc = 0
+		Utils.addConnection("PredictLoop", Services.RunService.Heartbeat:Connect(function(dt)
+			if not State.round.active then return end
+			acc = acc + dt
+			if acc < 0.5 then return end
+			acc = 0
+			local bestP, bestS = nil, 0
+			for _, p in ipairs(Services.Players:GetPlayers()) do
+				if p ~= LocalPlayer and Utils.isAlive(p) then
+					local sc = State.predictScores[p] or 0
+					if Utils.hasTool(p, "Knife") then sc = sc + 100 end
+					local _, hum, root = Utils.getCharacter(p)
+					if hum and root and hum.MoveDirection.Magnitude > 0.1 then
+						local near = 0
+						for _, o in ipairs(Services.Players:GetPlayers()) do
+							if o ~= p and Utils.isAlive(o) then
+								local _, _, oRoot = Utils.getCharacter(o)
+								if oRoot and (oRoot.Position - root.Position).Magnitude < 12 then near = near + 1 end
+							end
+						end
+						sc = sc + (near == 0 and 2 or 1)
+					end
+					State.predictScores[p] = sc
+					if sc > bestS then bestS = sc bestP = p end
+				end
+			end
+			if bestP and State.round.predictedMurderer ~= bestP then
+				State.round.predictedMurderer = bestP
+				if State.ui.roleBanner and State.ui.roleBanner:FindFirstChild("PredictLabel") then
+					State.ui.roleBanner.PredictLabel.Text = string.format("Predicted: %s", bestP.Name)
+				end
+			end
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("PredictLoop")
+		State.round.predictedMurderer = nil
+		State.predictScores = {}
+	end,
+})
+
+State.sliders["Knife Reach"] = 12
+local origKnifeHandles = {}
+Features["Knife Reach"] = makeFeature({
+	name = "Knife Reach",
+	icon = "📏",
+	kind = "slider_toggle",
+	min = 5, max = 25, default = 12, sliderKey = "Knife Reach",
+	onEnable = function()
+		Utils.addConnection("KnifeReachLoop", Services.RunService.Heartbeat:Connect(function()
+			local char = LocalPlayer.Character
+			if not char then return end
+			local knife = char:FindFirstChildOfClass("Tool")
+			if knife and string.find(string.lower(knife.Name), "knife", 1, true) then
+				local handle = knife:FindFirstChild("Handle")
+				if handle and handle:IsA("BasePart") then
+					if not origKnifeHandles[handle] then origKnifeHandles[handle] = handle.Size end
+					local r = State.sliders["Knife Reach"] or 12
+					pcall(function()
+						handle.Size = Vector3.new(r, r, r)
+						handle.CanCollide = false
+						handle.Transparency = 0.7
+					end)
+				end
+			end
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("KnifeReachLoop")
+		for handle, sz in pairs(origKnifeHandles) do
+			if handle and handle.Parent then
+				pcall(function() handle.Size = sz handle.Transparency = 0 end)
+			end
+		end
+		origKnifeHandles = {}
+	end,
+})
+
+-- ---------- 👮 SHERIFF (7) ----------
+local shootBtn = nil
+Features["Shoot Murder"] = makeFeature({
+	name = "Shoot Murder",
+	icon = "🔫",
+	onEnable = function()
+		pcall(function()
+			shootBtn = Instance.new("TextButton")
+			shootBtn.Size = UDim2.fromOffset(140, 50)
+			shootBtn.Position = UDim2.new(0.5, -70, 0.82, 0)
+			shootBtn.BackgroundColor3 = Config.colors.bgDark
+			shootBtn.BackgroundTransparency = 0.4
+			shootBtn.Text = "shoot murder"
+			shootBtn.Font = Enum.Font.GothamBold
+			shootBtn.TextSize = 14
+			shootBtn.TextColor3 = Config.colors.white
+			shootBtn.ZIndex = 95
+			shootBtn.Parent = State.ui.screenGui
+			Theme.addCorner(shootBtn, 25)
+			Theme.addStroke(shootBtn, Config.colors.neon, 1.5, 0.1)
+
+			local drag, activeInput, dStart, sPos, moved = false, nil, nil, nil, false
+			shootBtn.InputBegan:Connect(function(inp)
+				if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+					drag = true activeInput = inp moved = false dStart = inp.Position sPos = shootBtn.Position
+				end
+			end)
+			Utils.addConnection("ShootBtnMove", Services.UserInputService.InputChanged:Connect(function(inp)
+				if drag and inp == activeInput then
+					local delta = inp.Position - dStart
+					if delta.Magnitude > 5 then moved = true end
+					shootBtn.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + delta.X, sPos.Y.Scale, sPos.Y.Offset + delta.Y)
+				end
+			end))
+			Utils.addConnection("ShootBtnEnd", Services.UserInputService.InputEnded:Connect(function(inp)
+				if drag and inp == activeInput then
+					drag = false activeInput = nil
+					if not moved then
+						local gun = Utils.hasTool(LocalPlayer, "Gun") or Utils.hasTool(LocalPlayer, "Revolver")
+						local murd = getMurderer()
+						local cam = Utils.getCamera()
+						if not gun or not murd or not Utils.isAlive(murd) or not cam then return end
+						local head = murd.Character and murd.Character:FindFirstChild("Head")
+						if not head then return end
+						pcall(function()
+							if gun.Parent ~= LocalPlayer.Character then gun.Parent = LocalPlayer.Character end
+							local origCF = cam.CFrame
+							cam.CFrame = CFrame.new(origCF.Position, head.Position)
+							task.wait(0.05)
+							gun:Activate()
+							task.wait(0.05)
+							cam.CFrame = origCF
+						end)
+					end
+				end
+			end))
+		end)
+	end,
+	onDisable = function()
+		Utils.disconnect("ShootBtnMove")
+		Utils.disconnect("ShootBtnEnd")
+		Utils.safeDestroy(shootBtn)
+		shootBtn = nil
+	end,
+})
+
+State.sliders["Murderer Aim Smooth"] = 0.5
+Features["Murderer Aimbot"] = makeFeature({
+	name = "Murderer Aimbot",
+	icon = "🎯",
+	kind = "slider_toggle",
+	min = 0.1, max = 1.0, default = 0.5, sliderKey = "Murderer Aim Smooth",
+	onEnable = function()
+		Utils.addConnection("MurdererAimbot", Services.RunService.RenderStepped:Connect(function()
+			local murd = getMurderer()
+			if not murd or murd == LocalPlayer or not Utils.isAlive(murd) then return end
+			local head = murd.Character and murd.Character:FindFirstChild("Head")
+			local cam = Utils.getCamera()
+			if head and cam then
+				pcall(function() cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, head.Position), State.sliders["Murderer Aim Smooth"] or 0.5) end)
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("MurdererAimbot") end,
+})
+
+State.sliders["Auto Shoot FOV"] = 100
+local autoShootDebounce = 0
+Features["Auto Shoot Murderer"] = makeFeature({
+	name = "Auto Shoot Murderer",
+	icon = "⚡",
+	kind = "slider_toggle",
+	min = 30, max = 300, default = 100, sliderKey = "Auto Shoot FOV",
+	onEnable = function()
+		Utils.addConnection("AutoShootLoop", Services.RunService.Heartbeat:Connect(function()
+			if tick() - autoShootDebounce < 0.15 then return end
+			local char = LocalPlayer.Character
+			local gun = char and char:FindFirstChildOfClass("Tool")
+			if not gun then return end
+			local gn = string.lower(gun.Name)
+			if not (string.find(gn, "gun", 1, true) or string.find(gn, "revolver", 1, true)) then return end
+			local murd = getMurderer()
+			if not murd or murd == LocalPlayer or not Utils.isAlive(murd) then return end
+			local head = murd.Character and murd.Character:FindFirstChild("Head")
+			local cam = Utils.getCamera()
+			if not head or not cam then return end
+			local sp, on = cam:WorldToViewportPoint(head.Position)
+			if not on then return end
+			if (Vector2.new(sp.X, sp.Y) - cam.ViewportSize * 0.5).Magnitude <= (State.sliders["Auto Shoot FOV"] or 100) then
+				local hit = Utils.raycast(cam.CFrame.Position, head.Position - cam.CFrame.Position, { char })
+				if hit and hit.Instance and hit.Instance:IsDescendantOf(murd.Character) then
+					autoShootDebounce = tick()
+					pcall(function() gun:Activate() end)
+				end
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("AutoShootLoop") end,
+})
+
+local gunGrabDebounce = 0
+local function runAutoGrab(includeKnife)
+	if tick() - gunGrabDebounce < 0.5 then return end
+	local char, _, root = Utils.getCharacter(LocalPlayer)
+	if not char or not root then return end
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if (obj:IsA("Tool") or obj:IsA("BasePart")) and not Services.Players:GetPlayerFromCharacter(obj.Parent) then
+			local n = string.lower(obj.Name)
+			local isGun = (string.find(n, "gun", 1, true) or obj.Name == "GunDrop") and not Utils.hasTool(LocalPlayer, "Gun")
+			local isKnife = includeKnife and string.find(n, "knife", 1, true)
+			if isGun or isKnife then
+				gunGrabDebounce = tick()
+				local part = obj:IsA("BasePart") and obj or obj:FindFirstChild("Handle") or obj:FindFirstChildWhichIsA("BasePart")
+				if part then
+					pcall(function()
+						local save = root.CFrame
+						root.CFrame = part.CFrame + Vector3.new(0, 2, 0)
+						task.wait(0.05)
+						if obj:IsA("Tool") then obj.Parent = char end
+						task.wait(0.05)
+						root.CFrame = save
+					end)
+				end
+				break
+			end
+		end
+	end
+end
+
+Features["Auto Get Gun"] = makeFeature({
+	name = "Auto Get Gun",
+	icon = "🧲",
+	onEnable = function() Utils.addConnection("AutoGetGun", Services.RunService.Heartbeat:Connect(function() runAutoGrab(false) end)) end,
+	onDisable = function() Utils.disconnect("AutoGetGun") end,
+})
+
+local helperHighlight = nil
+Features["Sheriff Helper"] = makeFeature({
+	name = "Sheriff Helper",
+	icon = "🧭",
+	onEnable = function()
+		Utils.addConnection("SheriffHelper", Services.RunService.RenderStepped:Connect(function()
+			local murd = getMurderer()
+			if not murd or murd == LocalPlayer or not Utils.isAlive(murd) then
+				Utils.safeDestroy(helperHighlight) helperHighlight = nil return
+			end
+			if not helperHighlight or helperHighlight.Parent ~= murd.Character then
+				Utils.safeDestroy(helperHighlight)
+				pcall(function()
+					helperHighlight = Instance.new("Highlight")
+					helperHighlight.FillColor = Config.colors.red
+					helperHighlight.OutlineColor = Config.colors.red
+					helperHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+					helperHighlight.Parent = murd.Character
+				end)
+			end
+			if not State.functions["Murderer Aimbot"] then
+				local head = murd.Character and murd.Character:FindFirstChild("Head")
+				local cam = Utils.getCamera()
+				if head and cam then pcall(function() cam.CFrame = CFrame.new(cam.CFrame.Position, head.Position) end) end
+			end
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("SheriffHelper")
+		Utils.safeDestroy(helperHighlight)
+		helperHighlight = nil
+	end,
+})
+
+Features["Auto Parry"] = makeFeature({
+	name = "Auto Parry",
+	icon = "🛡",
+	onEnable = function()
+		Utils.addConnection("AutoParry", Services.RunService.Heartbeat:Connect(function()
+			if tick() - State.cooldowns.parry < 0.5 then return end
+			local murd = getMurderer()
+			if not murd or murd == LocalPlayer or not Utils.isAlive(murd) then return end
+			local _, _, mRoot = Utils.getCharacter(murd)
+			local char, _, lRoot = Utils.getCharacter(LocalPlayer)
+			if mRoot and lRoot and (mRoot.Position - lRoot.Position).Magnitude <= 5 then
+				State.cooldowns.parry = tick()
+				local tool = char and char:FindFirstChildOfClass("Tool")
+				if tool then pcall(function() task.wait(0.1) tool:Activate() end) end
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("AutoParry") end,
+})
+
+local gunAlertHL, gunAlertObj = nil, nil
+Features["Gun Drop Alert"] = makeFeature({
+	name = "Gun Drop Alert",
+	icon = "🔔",
+	onEnable = function()
+		local acc = 0
+		Utils.addConnection("GunDropAlert", Services.RunService.Heartbeat:Connect(function(dt)
+			acc = acc + dt
+			if acc < 0.3 then return end
+			acc = 0
+			local found = workspace:FindFirstChild("GunDrop", true)
+			if found and not Services.Players:GetPlayerFromCharacter(found.Parent) then
+				if gunAlertObj ~= found then
+					gunAlertObj = found
+					UI.notify("Пистолет выпал!", "info")
+					Utils.safeDestroy(gunAlertHL)
+					pcall(function()
+						gunAlertHL = Instance.new("Highlight")
+						gunAlertHL.FillColor = Config.colors.gold
+						gunAlertHL.OutlineColor = Config.colors.orange
+						gunAlertHL.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+						gunAlertHL.Parent = found
+					end)
+				end
+			elseif gunAlertObj then
+				gunAlertObj = nil
+				Utils.safeDestroy(gunAlertHL)
+				gunAlertHL = nil
+			end
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("GunDropAlert")
+		gunAlertObj = nil
+		Utils.safeDestroy(gunAlertHL)
+		gunAlertHL = nil
+	end,
+})
+
+-- ---------- 🛡️ INNOCENT (7) ----------
+Features["Auto Grab Gun"] = Features["Auto Get Gun"]
+Features["Auto Pick Gun/Knife"] = makeFeature({
+	name = "Auto Pick Gun/Knife",
+	icon = "🧲",
+	onEnable = function() Utils.addConnection("AutoPickAll", Services.RunService.Heartbeat:Connect(function() runAutoGrab(true) end)) end,
+	onDisable = function() Utils.disconnect("AutoPickAll") end,
+})
+
+Features["Auto Dodge"] = makeFeature({
+	name = "Auto Dodge",
+	icon = "💨",
+	onEnable = function()
+		Utils.addConnection("AutoDodge", Services.RunService.Heartbeat:Connect(function()
+			if Utils.hasTool(LocalPlayer, "Knife") then return end
+			if tick() - State.cooldowns.dodge < 1.5 then return end
+			local murd = getMurderer()
+			if not murd or not Utils.isAlive(murd) then return end
+			local _, _, mRoot = Utils.getCharacter(murd)
+			local char, _, lRoot = Utils.getCharacter(LocalPlayer)
+			if not mRoot or not lRoot then return end
+			local diff = lRoot.Position - mRoot.Position
+			if diff.Magnitude <= 8 then
+				State.cooldowns.dodge = tick()
+				local side = diff:Cross(Vector3.new(0, 1, 0))
+				if side.Magnitude < 0.1 then side = Vector3.new(1, 0, 0) end
+				side = side.Unit * 6
+				if not Utils.raycast(lRoot.Position, side, { char }) then
+					Utils.tween(lRoot, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = lRoot.CFrame + side })
+				end
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("AutoDodge") end,
+})
+
+Features["Auto Escape"] = makeFeature({
+	name = "Auto Escape",
+	icon = "🏃",
+	onEnable = function()
+		Utils.addConnection("AutoEscape", Services.RunService.Heartbeat:Connect(function()
+			if Utils.hasTool(LocalPlayer, "Knife") then return end
+			if tick() - State.cooldowns.escape < 3 then return end
+			local murd = getMurderer()
+			if not murd or not Utils.isAlive(murd) then return end
+			local _, _, mRoot = Utils.getCharacter(murd)
+			local _, lHum, lRoot = Utils.getCharacter(LocalPlayer)
+			if mRoot and lHum and lRoot and (mRoot.Position - lRoot.Position).Magnitude <= 20 then
+				State.cooldowns.escape = tick()
+				local away = (lRoot.Position - mRoot.Position).Unit
+				pcall(function()
+					lHum:Move(away, false)
+					lHum.WalkSpeed = math.max(lHum.WalkSpeed, 26)
+					task.delay(2, function()
+						if lHum and lHum.Parent and not State.functions["Speed Hack"] then
+							pcall(function() lHum.WalkSpeed = 16 end)
+						end
+					end)
+				end)
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("AutoEscape") end,
+})
+
+-- ---------- ⚔️ COMBAT (2) ----------
+State.sliders["Combat FOV"] = 120
+State.dropdowns["Combat Target"] = "Murderer"
+Features["Aimbot / Silent Aim"] = makeFeature({
+	name = "Aimbot / Silent Aim",
+	icon = "🎯",
+	kind = "slider_toggle",
+	min = 30, max = 300, default = 120, sliderKey = "Combat FOV", hasDropdown = true,
+	onEnable = function()
+		Utils.addConnection("CombatAimbot", Services.RunService.RenderStepped:Connect(function()
+			if not State.round.active then return end
+			local cam = Utils.getCamera()
+			if not cam then return end
+			local fov = State.sliders["Combat FOV"] or 120
+			local filter = State.dropdowns["Combat Target"] or "Murderer"
+			local bestHead, bestDist = nil, fov
+			local center = cam.ViewportSize * 0.5
+			for _, p in ipairs(Services.Players:GetPlayers()) do
+				if p ~= LocalPlayer and Utils.isAlive(p) then
+					if filter == "Anyone" or Utils.getPlayerRole(p) == filter then
+						local head = p.Character and p.Character:FindFirstChild("Head")
+						if head then
+							local sp, on = cam:WorldToViewportPoint(head.Position)
+							if on then
+								local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+								if d < bestDist then bestDist = d bestHead = head end
+							end
+						end
+					end
+				end
+			end
+			if bestHead then
+				pcall(function() cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, bestHead.Position), 0.5) end)
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("CombatAimbot") end,
+})
+
+State.sliders["Hitbox Size"] = 2.5
+local origHitboxes = {}
+Features["Hitbox Expander"] = makeFeature({
+	name = "Hitbox Expander",
+	icon = "📦",
+	kind = "slider_toggle",
+	min = 1.5, max = 5.0, default = 2.5, sliderKey = "Hitbox Size",
+	onEnable = function()
+		Utils.addConnection("HitboxLoop", Services.RunService.Heartbeat:Connect(function()
+			local mult = State.sliders["Hitbox Size"] or 2.5
+			for _, p in ipairs(Services.Players:GetPlayers()) do
+				if p ~= LocalPlayer and p.Character then
+					for _, pName in ipairs({ "Head", "HumanoidRootPart", "Torso", "UpperTorso" }) do
+						local part = p.Character:FindFirstChild(pName)
+						if part and part:IsA("BasePart") then
+							if not origHitboxes[part] then origHitboxes[part] = part.Size end
+							pcall(function() part.Size = origHitboxes[part] * mult part.CanCollide = false end)
+						end
+					end
+				end
+			end
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("HitboxLoop")
+		for part, sz in pairs(origHitboxes) do
+			if part and part.Parent then pcall(function() part.Size = sz end) end
+		end
+		origHitboxes = {}
+	end,
+})
+
+-- ---------- 💥 FLING (5) ----------
+local flingDebounce = {}
+local function makeFlingFeature(name, icon, mode)
+	return makeFeature({
+		name = name,
+		icon = icon,
+		kind = mode == "all" and "button" or "toggle",
+		onAction = function()
+			for _, p in ipairs(Services.Players:GetPlayers()) do
+				if p ~= LocalPlayer and Utils.isAlive(p) then applyFling(p) end
+			end
+		end,
+		onEnable = function()
+			Utils.addConnection("Fling_" .. mode, Services.RunService.Heartbeat:Connect(function()
+				local _, _, lRoot = Utils.getCharacter(LocalPlayer)
+				if not lRoot then return end
+				for _, p in ipairs(Services.Players:GetPlayers()) do
+					if p ~= LocalPlayer and Utils.isAlive(p) then
+						local match = false
+						if mode == "touch" then
+							local _, _, tRoot = Utils.getCharacter(p)
+							match = tRoot and (tRoot.Position - lRoot.Position).Magnitude < 6
+						elseif mode == "murderer" then
+							match = (p == getMurderer())
+						elseif mode == "sheriff" then
+							match = (p == getSheriff())
+						elseif mode == "selected" then
+							match = true
+						end
+						if match and (not flingDebounce[p] or tick() - flingDebounce[p] >= 0.5) then
+							flingDebounce[p] = tick()
+							applyFling(p)
+							if mode == "selected" then break end
+						end
+					end
+				end
+			end))
+		end,
+		onDisable = function() Utils.disconnect("Fling_" .. mode) end,
+	})
+end
+
+Features["Touch Fling"] = makeFlingFeature("Touch Fling", "💥", "touch")
+Features["Fling All"] = makeFlingFeature("Fling All", "🌪", "all")
+Features["Fling Selected"] = makeFlingFeature("Fling Selected", "🎯", "selected")
+Features["Fling Murderer"] = makeFlingFeature("Fling Murderer", "🔪", "murderer")
+Features["Fling Sheriff"] = makeFlingFeature("Fling Sheriff", "👮", "sheriff")
+
+-- ---------- 💰 FARM (3) ----------
+State.sliders["Farm Radius"] = 150
+local function startCoinFarm(connId, matchFn)
+	local busy = false
+	Utils.addConnection(connId, Services.RunService.Heartbeat:Connect(function()
+		if busy or not State.round.active then return end
+		local _, _, root = Utils.getCharacter(LocalPlayer)
+		if not root then return end
+		local radius = State.sliders["Farm Radius"] or 150
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if obj:IsA("BasePart") and matchFn(obj) and (obj.Position - root.Position).Magnitude <= radius then
+				busy = true
+				task.spawn(function()
+					pcall(function()
+						local save = root.CFrame
+						root.CFrame = obj.CFrame + Vector3.new(0, 2, 0)
+						task.wait(0.05)
+						root.CFrame = save
+					end)
+					task.wait(0.1)
+					busy = false
+				end)
+				break
+			end
+		end
+	end))
+end
+
+Features["Auto Farm Coins"] = makeFeature({
+	name = "Auto Farm Coins", icon = "💰", kind = "slider_toggle",
+	min = 50, max = 300, default = 150, sliderKey = "Farm Radius",
+	onEnable = function() startCoinFarm("FarmCoins", function(o) return string.find(string.lower(o.Name), "coin", 1, true) ~= nil end) end,
+	onDisable = function() Utils.disconnect("FarmCoins") end,
+})
+
+Features["Coin/Candy"] = makeFeature({
+	name = "Coin/Candy", icon = "🍬",
+	onEnable = function()
+		startCoinFarm("FarmCandy", function(o)
+			local n = string.lower(o.Name)
+			return string.find(n, "coin", 1, true) or string.find(n, "candy", 1, true) or string.find(n, "egg", 1, true) or string.find(n, "snowtoken", 1, true)
+		end)
+	end,
+	onDisable = function() Utils.disconnect("FarmCandy") end,
+})
+
+Features["Auto Farm XP"] = makeFeature({
+	name = "Auto Farm XP", icon = "⭐",
+	onEnable = function()
+		startCoinFarm("FarmXP", function(o)
+			local n = string.lower(o.Name)
+			return string.find(n, "coin", 1, true) ~= nil or string.find(n, "xp", 1, true) ~= nil
+		end)
+	end,
+	onDisable = function() Utils.disconnect("FarmXP") end,
+})
+
+-- ---------- 👁️ VISUALS (7) ----------
+Features["Fullbright"] = makeFeature({
+	name = "Fullbright", icon = "☀",
+	onEnable = function()
+		pcall(function()
+			State.originalLighting = { Ambient = Services.Lighting.Ambient, OutdoorAmbient = Services.Lighting.OutdoorAmbient, Brightness = Services.Lighting.Brightness }
+			Services.Lighting.Ambient = Color3.fromRGB(255, 255, 255)
+			Services.Lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
+			Services.Lighting.Brightness = 2
+		end)
+	end,
+	onDisable = function()
+		if State.originalLighting then
+			pcall(function()
+				Services.Lighting.Ambient = State.originalLighting.Ambient
+				Services.Lighting.OutdoorAmbient = State.originalLighting.OutdoorAmbient
+				Services.Lighting.Brightness = State.originalLighting.Brightness
+			end)
+		end
+	end,
+})
+
+Features["Round Timer"] = makeFeature({
+	name = "Round Timer", icon = "⏱",
+	onEnable = function()
+		pcall(function()
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.fromOffset(180, 32)
+			lbl.AnchorPoint = Vector2.new(0.5, 0)
+			lbl.Position = UDim2.new(0.5, 0, 0, 12)
+			lbl.BackgroundColor3 = Config.colors.bgDark
+			lbl.BackgroundTransparency = 0.25
+			lbl.Font = Enum.Font.GothamBold
+			lbl.TextSize = 14
+			lbl.TextColor3 = Config.colors.white
+			lbl.ZIndex = 85
+			lbl.Parent = State.ui.screenGui
+			Theme.addCorner(lbl, 8)
+			Theme.addStroke(lbl, Config.colors.neon, 1, 0.3)
+			State.ui.roundTimerLbl = lbl
+
+			local acc = 1
+			Utils.addConnection("RoundTimerLoop", Services.RunService.Heartbeat:Connect(function(dt)
+				acc = acc + dt
+				if acc < 1 then return end
+				acc = 0
+				if State.round.active then
+					local el = math.floor(tick() - State.round.startTime)
+					lbl.Text = string.format("⏱ Раунд: %02d:%02d", math.floor(el / 60), el % 60)
+				else
+					lbl.Text = "⏱ Лобби"
+				end
+			end))
+		end)
+	end,
+	onDisable = function() Utils.disconnect("RoundTimerLoop") Utils.safeDestroy(State.ui.roundTimerLbl) State.ui.roundTimerLbl = nil end,
+})
+
+Features["FPS/Ping"] = makeFeature({
+	name = "FPS/Ping", icon = "📊",
+	onEnable = function()
+		pcall(function()
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.fromOffset(170, 28)
+			lbl.AnchorPoint = Vector2.new(0, 1)
+			lbl.Position = UDim2.new(0, 14, 1, -14)
+			lbl.BackgroundColor3 = Config.colors.bgDark
+			lbl.BackgroundTransparency = 0.3
+			lbl.Font = Enum.Font.GothamSemibold
+			lbl.TextSize = 13
+			lbl.TextColor3 = Config.colors.iceBlue
+			lbl.ZIndex = 85
+			lbl.Parent = State.ui.screenGui
+			Theme.addCorner(lbl, 6)
+			Theme.addStroke(lbl, Config.colors.neon, 1, 0.3)
+			State.ui.fpsLbl = lbl
+
+			local acc, frames = 0, 0
+			Utils.addConnection("FPSPingLoop", Services.RunService.RenderStepped:Connect(function(dt)
+				acc = acc + dt
+				frames = frames + 1
+				if acc >= 0.5 then
+					local pingStr = "0ms"
+					pcall(function() pingStr = Services.Stats.Network.ServerStatsItem["Data Ping"]:GetValueString() end)
+					lbl.Text = string.format("FPS: %d | Ping: %s", math.floor(frames / acc), pingStr)
+					acc = 0 frames = 0
+				end
+			end))
+		end)
+	end,
+	onDisable = function() Utils.disconnect("FPSPingLoop") Utils.safeDestroy(State.ui.fpsLbl) State.ui.fpsLbl = nil end,
+})
+
+local radarDots = {}
+Features["Radar/Minimap"] = makeFeature({
+	name = "Radar/Minimap", icon = "📡",
+	onEnable = function()
+		pcall(function()
+			local m = Layout.getMetrics()
+			local rf = Instance.new("Frame")
+			rf.Size = UDim2.fromOffset(m.radarSize, m.radarSize)
+			rf.Position = UDim2.new(1, -(m.radarSize + 20), 1, -(m.radarSize + 110))
+			rf.BackgroundColor3 = Config.colors.bgDark
+			rf.BackgroundTransparency = 0.35
+			rf.ClipsDescendants = true
+			rf.ZIndex = 70
+			rf.Parent = State.ui.screenGui
+			Theme.addCorner(rf, 8)
+			Theme.addStroke(rf, Config.colors.neon, 1.5, 0.2)
+			State.ui.radarFrame = rf
+
+			local acc = 0
+			Utils.addConnection("RadarLoop", Services.RunService.Heartbeat:Connect(function(dt)
+				acc = acc + dt
+				if acc < 0.2 then return end
+				acc = 0
+				local center, mapSize = Utils.getMapBounds()
+				local scaleMax = math.max(mapSize.X, mapSize.Z, 120)
+				local rSz = rf.AbsoluteSize.X
+				for p, dot in pairs(radarDots) do
+					if not p.Parent or not Utils.isAlive(p) then Utils.safeDestroy(dot) radarDots[p] = nil end
+				end
+				for _, p in ipairs(Services.Players:GetPlayers()) do
+					if Utils.isAlive(p) then
+						local _, _, root = Utils.getCharacter(p)
+						if root then
+							local dot = radarDots[p]
+							if not dot then
+								dot = Instance.new("Frame")
+								dot.Size = UDim2.fromOffset(6, 6)
+								dot.AnchorPoint = Vector2.new(0.5, 0.5)
+								dot.BorderSizePixel = 0
+								dot.ZIndex = 72
+								dot.Parent = rf
+								Theme.addCorner(dot, UDim.new(1, 0))
+								radarDots[p] = dot
+							end
+							local rel = root.Position - center
+							dot.Position = UDim2.fromOffset(
+								math.clamp(0.5 + rel.X / scaleMax, 0.05, 0.95) * rSz,
+								math.clamp(0.5 + rel.Z / scaleMax, 0.05, 0.95) * rSz
+							)
+							dot.BackgroundColor3 = (p == LocalPlayer) and Config.colors.white or Utils.getRoleColor(Utils.getPlayerRole(p))
+						end
+					end
+				end
+			end))
+		end)
+	end,
+	onDisable = function()
+		Utils.disconnect("RadarLoop")
+		for _, dot in pairs(radarDots) do Utils.safeDestroy(dot) end
+		radarDots = {}
+		Utils.safeDestroy(State.ui.radarFrame)
+		State.ui.radarFrame = nil
+	end,
+})
+
+Features["Kill Feed"] = makeFeature({
+	name = "Kill Feed", icon = "☠",
+	onEnable = function()
+		pcall(function()
+			local kf = Instance.new("Frame")
+			kf.Size = UDim2.fromOffset(260, 120)
+			kf.Position = UDim2.new(1, -280, 0, 170)
+			kf.BackgroundColor3 = Config.colors.bgDark
+			kf.BackgroundTransparency = 0.35
+			kf.ClipsDescendants = true
+			kf.ZIndex = 80
+			kf.Parent = State.ui.screenGui
+			Theme.addCorner(kf, 8)
+			Theme.addStroke(kf, Config.colors.neon, 1, 0.3)
+			local list = Instance.new("UIListLayout")
+			list.Padding = UDim.new(0, 2)
+			list.Parent = kf
+			local pad = Instance.new("UIPadding")
+			pad.PaddingLeft = UDim.new(0, 6)
+			pad.PaddingTop = UDim.new(0, 4)
+			pad.Parent = kf
+			State.ui.killFeedFrame = kf
+		end)
+	end,
+	onDisable = function() Utils.safeDestroy(State.ui.killFeedFrame) State.ui.killFeedFrame = nil end,
+})
+
+Features["Stat Tracker"] = makeFeature({
+	name = "Stat Tracker", icon = "📈",
+	onEnable = function()
+		pcall(function()
+			local st = Instance.new("Frame")
+			st.Size = UDim2.fromOffset(210, 66)
+			st.Position = UDim2.fromOffset(16, 56)
+			st.BackgroundColor3 = Config.colors.bgDark
+			st.BackgroundTransparency = 0.25
+			st.ZIndex = 80
+			st.Parent = State.ui.screenGui
+			Theme.addCorner(st, 8)
+			Theme.addStroke(st, Config.colors.neon, 1, 0.3)
+
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.new(1, -12, 0, 38)
+			lbl.Position = UDim2.fromOffset(6, 4)
+			lbl.BackgroundTransparency = 1
+			lbl.Font = Enum.Font.GothamSemibold
+			lbl.TextSize = 12
+			lbl.TextColor3 = Config.colors.lavender
+			lbl.TextXAlignment = Enum.TextXAlignment.Left
+			lbl.ZIndex = 81
+			lbl.Parent = st
+
+			local rst = Instance.new("TextButton")
+			rst.Size = UDim2.fromOffset(60, 18)
+			rst.Position = UDim2.new(1, -66, 1, -22)
+			rst.BackgroundColor3 = Config.colors.bgMid
+			rst.Text = "Reset"
+			rst.Font = Enum.Font.GothamBold
+			rst.TextSize = 11
+			rst.TextColor3 = Config.colors.white
+			rst.ZIndex = 82
+			rst.Parent = st
+			Theme.addCorner(rst, 4)
+			rst.MouseButton1Click:Connect(function()
+				State.stats = { kills = 0, deaths = 0, wins = 0, rounds = 0 }
+				updateStatTrackerText()
+			end)
+
+			State.ui.statFrame = st
+			State.ui.statLabel = lbl
+			updateStatTrackerText()
+		end)
+	end,
+	onDisable = function() Utils.safeDestroy(State.ui.statFrame) State.ui.statFrame = nil State.ui.statLabel = nil end,
+})
+
+Features["Murderer Distance"] = makeFeature({
+	name = "Murderer Distance", icon = "📐",
+	onEnable = function()
+		pcall(function()
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.fromOffset(180, 26)
+			lbl.AnchorPoint = Vector2.new(0.5, 0)
+			lbl.Position = UDim2.new(0.5, 0, 0, 48)
+			lbl.BackgroundColor3 = Config.colors.bgDark
+			lbl.BackgroundTransparency = 0.25
+			lbl.Font = Enum.Font.GothamBold
+			lbl.TextSize = 13
+			lbl.TextColor3 = Config.colors.green
+			lbl.ZIndex = 85
+			lbl.Parent = State.ui.screenGui
+			Theme.addCorner(lbl, 6)
+			Theme.addStroke(lbl, Config.colors.neon, 1, 0.3)
+			State.ui.murdDistLbl = lbl
+
+			local acc = 0
+			Utils.addConnection("MurdDistLoop", Services.RunService.Heartbeat:Connect(function(dt)
+				acc = acc + dt
+				if acc < 0.2 then return end
+				acc = 0
+				if not State.round.active then
+					lbl.Text = "Лобби"
+					lbl.TextColor3 = Config.colors.lavender
+					return
+				end
+				local murd = getMurderer()
+				if murd == LocalPlayer then
+					lbl.Text = "🔪 Вы Murderer"
+					lbl.TextColor3 = Config.colors.red
+					return
+				end
+				local _, _, mRoot = Utils.getCharacter(murd)
+				local _, _, lRoot = Utils.getCharacter(LocalPlayer)
+				if mRoot and lRoot then
+					local d = math.floor((mRoot.Position - lRoot.Position).Magnitude)
+					lbl.Text = string.format("🔪 Murder: %d st", d)
+					lbl.TextColor3 = d <= 25 and Config.colors.red or (d <= 50 and Config.colors.gold or Config.colors.green)
+				else
+					lbl.Text = "🔪 Murder: ???"
+				end
+			end))
+		end)
+	end,
+	onDisable = function() Utils.disconnect("MurdDistLoop") Utils.safeDestroy(State.ui.murdDistLbl) State.ui.murdDistLbl = nil end,
+})
+
+-- ---------- 🎭 EMOTES (2) ----------
+Features["Sit Emote"] = makeFeature({
+	name = "Sit Emote", icon = "🪑",
+	onEnable = function()
+		local _, hum = Utils.getCharacter(LocalPlayer)
+		if hum then
+			pcall(function() hum:ChangeState(Enum.HumanoidStateType.Seated) hum.PlatformStand = true hum.WalkSpeed = 0 hum.JumpPower = 0 end)
+		end
+	end,
+	onDisable = function()
+		local _, hum = Utils.getCharacter(LocalPlayer)
+		if hum then
+			pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) hum.PlatformStand = false hum.WalkSpeed = 16 hum.JumpPower = 50 end)
+		end
+	end,
+})
+
+local emoteIds = {
+	Floss = "rbxassetid://0", -- placeholder AnimationId
+	Dab = "rbxassetid://0", -- placeholder AnimationId
+	Ninja = "rbxassetid://0", -- placeholder AnimationId
+	Headless = "rbxassetid://0", -- placeholder AnimationId
+	Zen = "rbxassetid://0", -- placeholder AnimationId
+	Zombie = "rbxassetid://0", -- placeholder AnimationId
+}
+local activeEmoteTrack, spinBAV, emoteIdx = nil, nil, 1
+local emoteCycle = { "Floss", "Dab", "Ninja", "Headless", "Zen", "Zombie", "Spin Bot" }
+
+Features["Emotes"] = makeFeature({
+	name = "Emotes", icon = "💃",
+	onEnable = function()
+		local pick = emoteCycle[emoteIdx]
+		emoteIdx = (emoteIdx % #emoteCycle) + 1
+		UI.notify(string.format("Emote: %s", pick), "info")
+		if pick == "Spin Bot" then
+			local _, _, root = Utils.getCharacter(LocalPlayer)
+			if root then
+				pcall(function()
+					spinBAV = Instance.new("BodyAngularVelocity")
+					spinBAV.MaxTorque = Vector3.new(0, 1e6, 0)
+					spinBAV.AngularVelocity = Vector3.new(0, 35, 0)
+					spinBAV.Parent = root
+				end)
+			end
+		else
+			local _, hum = Utils.getCharacter(LocalPlayer)
+			if hum then
+				pcall(function()
+					local anim = Instance.new("Animation")
+					anim.AnimationId = emoteIds[pick] or "rbxassetid://0"
+					activeEmoteTrack = hum:LoadAnimation(anim)
+					activeEmoteTrack:Play()
+				end)
+			end
+		end
+	end,
+	onDisable = function()
+		if activeEmoteTrack then pcall(function() activeEmoteTrack:Stop() end) activeEmoteTrack = nil end
+		Utils.safeDestroy(spinBAV)
+		spinBAV = nil
+	end,
+})
+
+-- ---------- 🛡️ DEFENSE (4) ----------
+Features["Anti-Fling"] = makeFeature({
+	name = "Anti-Fling", icon = "🛡",
+	onEnable = function()
+		Utils.addConnection("AntiFling", Services.RunService.Heartbeat:Connect(function()
+			local _, _, root = Utils.getCharacter(LocalPlayer)
+			if root and root.AssemblyLinearVelocity.Magnitude > 50 then
+				pcall(function() root.AssemblyLinearVelocity = Vector3.zero root.AssemblyAngularVelocity = Vector3.zero end)
+			end
+		end))
+	end,
+	onDisable = function() Utils.disconnect("AntiFling") end,
+})
+
+Features["Anti-AFK"] = makeFeature({
+	name = "Anti-AFK", icon = "⏰",
+	onEnable = function()
+		task.spawn(function()
+			while State.functions["Anti-AFK"] do
+				task.wait(30)
+				if not State.functions["Anti-AFK"] then break end
+				pcall(function()
+					local cam = Utils.getCamera()
+					if cam then cam.CFrame = cam.CFrame * CFrame.Angles(0, math.rad(0.5), 0) end
+				end)
+			end
+		end)
+	end,
+	onDisable = function() end,
+})
+
+Features["Second Chance"] = makeFeature({
+	name = "Second Chance", icon = "🔁",
+	onEnable = function() State.secondChanceUsed = false end,
+	onDisable = function() end,
+})
+
+Features["Anti-Kick"] = makeFeature({
+	name = "Anti-Kick", icon = "🚫",
+	onEnable = function()
+		if not ensureNamecallHook() then
+			UI.notify("Anti-Kick не поддерживается", "error")
+			Features["Anti-Kick"].Disable()
+		end
+	end,
+	onDisable = function() end,
+})
+
+-- ---------- 🆕 ADVANCED (6) ----------
+Features["Silent Aim"] = Features["Aimbot / Silent Aim"]
+Features["Server Hop"] = makeFeature({
+	name = "Server Hop", icon = "🌐", kind = "button",
+	onAction = function()
+		UI.notify("Поиск сервера...", "info")
+		task.spawn(function()
+			local ok, body = pcall(function()
+				return game:HttpGet(string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=50", game.PlaceId))
+			end)
+			if not ok then UI.notify("Ошибка API серверов", "error") return end
+			local decOk, data = pcall(function() return Services.HttpService:JSONDecode(body) end)
+			if decOk and data and data.data then
+				for _, srv in ipairs(data.data) do
+					if srv.id ~= game.JobId and srv.playing < srv.maxPlayers then
+						pcall(function() Services.TeleportService:TeleportToPlaceInstance(game.PlaceId, srv.id, LocalPlayer) end)
+						return
+					end
+				end
+			end
+			UI.notify("Свободный сервер не найден", "error")
+		end)
+	end,
+})
+
+local savedGfx = nil
+Features["FPS Boost"] = makeFeature({
+	name = "FPS Boost", icon = "🚀",
+	onEnable = function()
+		pcall(function()
+			savedGfx = { GlobalShadows = Services.Lighting.GlobalShadows, Reverb = Services.SoundService.AmbientReverb }
+			Services.Lighting.GlobalShadows = false
+			Services.SoundService.AmbientReverb = Enum.AmbientReverb.NoReverb
+			for _, obj in ipairs(workspace:GetDescendants()) do
+				if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Decal") then
+					pcall(function() if obj:IsA("Decal") then obj.Transparency = 1 else obj.Enabled = false end end)
+				end
+			end
+		end)
+	end,
+	onDisable = function()
+		if savedGfx then
+			pcall(function() Services.Lighting.GlobalShadows = savedGfx.GlobalShadows Services.SoundService.AmbientReverb = savedGfx.Reverb end)
+		end
+	end,
+})
+
+-- ---------- ⚙️ SETTINGS (7) ----------
+Features["Rejoin"] = makeFeature({
+	name = "Rejoin", icon = "🔁", kind = "button",
+	onAction = function() pcall(function() Services.TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer) end) end,
+})
+
+Features["Search"] = makeFeature({
+	name = "Search", icon = "🔍", kind = "button",
+	onAction = function() if State.ui.searchBox then State.ui.searchBox:CaptureFocus() end end,
+})
+
+State.textboxes["Chat Spam Text"] = "Synt4xErr0r!"
+State.sliders["Chat Spam Delay"] = 2.0
+Features["Chat Spam"] = makeFeature({
+	name = "Chat Spam", icon = "💬", kind = "slider_toggle",
+	min = 0.5, max = 5.0, default = 2.0, sliderKey = "Chat Spam Delay", hasTextBox = true,
+	onEnable = function()
+		if tick() - State.cooldowns.chat < 5 then
+			UI.notify("Кулдаун 5 сек", "error")
+			Features["Chat Spam"].Disable()
+			return
+		end
+		task.spawn(function()
+			while State.functions["Chat Spam"] do
+				Utils.sendChat(State.textboxes["Chat Spam Text"] or "Synt4xErr0r!")
+				task.wait(State.sliders["Chat Spam Delay"] or 2.0)
+			end
+		end)
+	end,
+	onDisable = function() State.cooldowns.chat = tick() end,
+})
+
+local itemValues = { chroma = 150, godly = 45, ancient = 90, vintage = 20, legendary = 5, rare = 2, common = 1 }
+Features["Trade Helper"] = makeFeature({
+	name = "Trade Helper", icon = "⚖",
+	onEnable = function()
+		Utils.addConnection("TradeHelperLoop", Services.RunService.Heartbeat:Connect(function()
+			local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+			local tradeGui = pg and pg:FindFirstChild("TradeGUI", true)
+			if tradeGui and tradeGui:IsA("GuiObject") and tradeGui.Visible and not tradeGui:FindFirstChild("Synt4xTradeInfo") then
+				pcall(function()
+					local lbl = Instance.new("TextLabel")
+					lbl.Name = "Synt4xTradeInfo"
+					lbl.Size = UDim2.fromOffset(220, 26)
+					lbl.Position = UDim2.new(0.5, -110, 0, -30)
+					lbl.BackgroundColor3 = Config.colors.bgDark
+					lbl.TextColor3 = Config.colors.gold
+					lbl.Font = Enum.Font.GothamBold
+					lbl.TextSize = 13
+					lbl.Text = "Trade Helper: активен"
+					lbl.Parent = tradeGui
+					Theme.addCorner(lbl, 6)
+				end)
+			end
+		end))
+	end,
+	onDisable = function()
+		Utils.disconnect("TradeHelperLoop")
+		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		local info = pg and pg:FindFirstChild("Synt4xTradeInfo", true)
+		if info then Utils.safeDestroy(info) end
+	end,
+})
+
+Features["Server Info"] = makeFeature({
+	name = "Server Info", icon = "🖥",
+	onEnable = function()
+		pcall(function()
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.fromOffset(240, 42)
+			lbl.AnchorPoint = Vector2.new(0, 1)
+			lbl.Position = UDim2.new(0, 14, 1, -48)
+			lbl.BackgroundColor3 = Config.colors.bgDark
+			lbl.BackgroundTransparency = 0.25
+			lbl.Font = Enum.Font.Gotham
+			lbl.TextSize = 11
+			lbl.TextColor3 = Config.colors.lavender
+			lbl.TextXAlignment = Enum.TextXAlignment.Left
+			lbl.ZIndex = 85
+			lbl.Parent = State.ui.screenGui
+			Theme.addCorner(lbl, 6)
+			Theme.addStroke(lbl, Config.colors.neon, 1, 0.3)
+			State.ui.serverInfoLbl = lbl
+
+			local acc = 5
+			Utils.addConnection("ServerInfoLoop", Services.RunService.Heartbeat:Connect(function(dt)
+				acc = acc + dt
+				if acc < 5 then return end
+				acc = 0
+				local ping = "0ms"
+				pcall(function() ping = Services.Stats.Network.ServerStatsItem["Data Ping"]:GetValueString() end)
+				lbl.Text = string.format("Игроков: %d | Ping: %s\nJobId: %s", #Services.Players:GetPlayers(), ping, string.sub(game.JobId, 1, 12))
+			end))
+		end)
+	end,
+	onDisable = function() Utils.disconnect("ServerInfoLoop") Utils.safeDestroy(State.ui.serverInfoLbl) State.ui.serverInfoLbl = nil end,
+})
+
+-- ============================================
+-- КАТЕГОРИИ И РЕНДЕР UI
+-- ============================================
 local Categories = {
-    { name = "Main",     icon = "🎯", funcs = {"Auto Role","Spectate","Camera Lock","Role Banner"} },
-    { name = "ESP",      icon = "👁️", funcs = {"ESP","Murderer ESP","Sheriff ESP","Innocent ESP","Gun ESP","Knife ESP","Coin ESP","Name ESP","Sound ESP"} },
-    { name = "Player",   icon = "🏃‍♂️", funcs = {"Fly","Noclip","Speed Hack","Jump Power","Infinite Jump","TP Murder","TP Sheriff","TP Lobby","TP Map","Click Teleport","Auto Reset Character"} },
-    { name = "Murderer", icon = "🔪", funcs = {"Kill All","Kill Aura","Kill Player","Sheriff Aimbot","Knife Silent Aim","Auto Fling Murderer","Fake Knife Throw","Break Gun","Predict Murderer"} },
-    { name = "Sheriff",  icon = "👮‍♂️", funcs = {"Shoot Murder","Murderer Aimbot","Auto Shoot Murderer","Auto Get Gun","Sheriff Helper","Auto Parry"} },
-    { name = "Innocent", icon = "🛡️", funcs = {"Auto Grab Gun","Auto Pick Gun/Knife","Auto Shoot Murderer","Auto Parry","Auto Farm Coins","Auto Dodge","Auto Escape"} },
-    { name = "Visuals",  icon = "📊", funcs = {"Fullbright","Round Timer","FPS/Ping","Radar","Kill Feed","Stat Tracker"} },
-    { name = "Farm",     icon = "💰", funcs = {"Auto Farm Coins","Coin/Candy","Auto Farm XP"} },
-    { name = "Defense",  icon = "🛡️", funcs = {"Anti-Fling","Anti-AFK","Godmode","Second Chance","Anti-Kick"} },
-    { name = "Emotes",   icon = "🎭", funcs = {"Sit Emote","Emotes"} },
-    { name = "Advanced", icon = "⚡", funcs = {"Weapon Spawner","Instant Win","Silent Aim","Auto Fling Murderer","Auto Reset Character","Break Gun","Server Hop","FPS Boost"} },
-    { name = "Settings", icon = "⚙️", funcs = {"Anti-AFK","Fullbright","Rejoin","Search","Chat Spam","Trade Helper","Server Info"} },
-    { name = "Customize",icon = "🎨", funcs = {
-        "Theme","Accent","Panel Opacity","Corner Radius","Neon Glow","Neon Thickness",
-        "Snowflakes","Snow Density","Snow Speed","Christmas Tree","Ornaments",
-        "Apple Emoji Style","UI Scale","Glass Effect"
-    }},
+	{ name = "Main",     icon = "🎯", functions = { "Auto Role", "Spectate", "Camera Lock", "Role Banner" } },
+	{ name = "ESP",      icon = "👁", functions = { "ESP", "Murderer ESP", "Sheriff ESP", "Innocent ESP", "Gun/Knife ESP", "Coin ESP", "Name ESP", "Sound ESP" } },
+	{ name = "Player",   icon = "🏃", functions = { "Fly", "Noclip", "Speed Hack", "Jump Power", "Infinite Jump", "TP Murder", "TP Sheriff", "TP Lobby", "TP Map", "Click TP", "Auto Reset", "Anti-Void", "Safe Spot" } },
+	{ name = "Murderer", icon = "🔪", functions = { "Kill All", "Kill Aura", "Kill Player", "Sheriff Aimbot", "Knife Silent Aim", "Auto Fling Murderer", "Fake Knife Throw", "Break Gun", "Predict Murderer", "Knife Reach" } },
+	{ name = "Sheriff",  icon = "👮", functions = { "Shoot Murder", "Murderer Aimbot", "Auto Shoot Murderer", "Auto Get Gun", "Sheriff Helper", "Auto Parry", "Gun Drop Alert" } },
+	{ name = "Innocent", icon = "🛡", functions = { "Auto Grab Gun", "Auto Pick Gun/Knife", "Auto Shoot Murderer", "Auto Parry", "Auto Farm Coins", "Auto Dodge", "Auto Escape" } },
+	{ name = "Combat",   icon = "⚔", functions = { "Aimbot / Silent Aim", "Hitbox Expander" } },
+	{ name = "Fling",    icon = "💥", functions = { "Touch Fling", "Fling All", "Fling Selected", "Fling Murderer", "Fling Sheriff" } },
+	{ name = "Visuals",  icon = "👁", functions = { "Fullbright", "Round Timer", "FPS/Ping", "Radar/Minimap", "Kill Feed", "Stat Tracker", "Murderer Distance" } },
+	{ name = "Farm",     icon = "💰", functions = { "Auto Farm Coins", "Coin/Candy", "Auto Farm XP" } },
+	{ name = "Defense",  icon = "🛡", functions = { "Anti-Fling", "Anti-AFK", "Second Chance", "Anti-Kick" } },
+	{ name = "Emotes",   icon = "🎭", functions = { "Sit Emote", "Emotes" } },
+	{ name = "Advanced", icon = "🆕", functions = { "Silent Aim", "Auto Fling Murderer", "Auto Reset", "Break Gun", "Server Hop", "FPS Boost" } },
+	{ name = "Settings", icon = "⚙", functions = { "Anti-AFK", "Fullbright", "Rejoin", "Search", "Chat Spam", "Trade Helper", "Server Info" } },
 }
 
--- ==================== 6. UI ====================
-local UI = {}
+local categoryButtons, featureRows = {}, {}
 
-local function createLoadingScreen(parent)
-    local vp = Camera.ViewportSize
-    local L  = Layout.calc()
-    local frame = Instance.new("Frame")
-    frame.Size = UDim2.fromScale(1, 1)
-    frame.BackgroundColor3 = C.bgDark
-    frame.BorderSizePixel = 0
-    frame.ZIndex = 1000
-    frame.Parent = parent
+local function createFeatureRow(parent, featName, m)
+	local f = Features[featName]
+	if not f then return nil end
 
-    local title = ThemeEngine.label(frame, "Synt4xErr0r", math.floor(40 * L.scale), "accent", Enum.Font.GothamBold, 0.3)
-    title.Size = UDim2.new(1, 0, 0, 60)
-    title.Position = UDim2.new(0, 0, 0.4, -30)
-    ThemeEngine.gradient(title, {C.accent, C.accentBright, C.lavender, C.accentBright, C.accent}, 20)
-    ThemeEngine.stroke(title, "accent", 1.5, 0.5, true)
+	local row = Instance.new("Frame")
+	row.Name = featName
+	row.Size = UDim2.new(1, -16, 0, Config.sizes.buttonHeight)
+	row.BackgroundColor3 = Config.colors.bgMid
+	row.BackgroundTransparency = 0.2
+	row.ZIndex = 27
+	row.Parent = parent
+	Theme.addCorner(row, 8)
+	local rowStroke = Theme.addStroke(row, Config.colors.neon, 1, 0.5)
 
-    local barW = math.clamp(vp.X * 0.35, 220, 340)
-    local barBg = Instance.new("Frame")
-    barBg.Size = UDim2.fromOffset(barW, 12)
-    barBg.Position = UDim2.new(0.5, 0, 0.55, 0)
-    barBg.AnchorPoint = Vector2.new(0.5, 0.5)
-    barBg.BackgroundColor3 = C.bgMid
-    barBg.BorderSizePixel = 0
-    barBg.Parent = frame
-    ThemeEngine.corner(barBg, 6, false); ThemeEngine.stroke(barBg, "accent", 1.5)
+	local scaleObj = Instance.new("UIScale")
+	scaleObj.Scale = 0.95
+	scaleObj.Parent = row
+	Utils.tween(scaleObj, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.0 })
 
-    local barFill = Instance.new("Frame")
-    barFill.Size = UDim2.new(0, 0, 1, 0)
-    barFill.BackgroundColor3 = C.accentBright
-    barFill.BorderSizePixel = 0
-    barFill.Parent = barBg
-    ThemeEngine.corner(barFill, 6, false)
-    ThemeEngine.gradient(barFill, {C.accent, C.accentBright}, 0)
+	-- Кнопка тумблера не перекрывает слайдер/доп.контролы
+	local btnW = (f.kind == "slider_toggle" or f.hasTextBox or f.hasDropdown) and -130 or 0
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, btnW, 1, 0)
+	btn.BackgroundTransparency = 1
+	btn.Text = ""
+	btn.ZIndex = 28
+	btn.Parent = row
 
-    local flakes = {}
-    for i = 1, 6 do
-        local s = ThemeEngine.label(frame, "❄", 18, "frostWhite", Enum.Font.GothamBold, 0)
-        s.Size = UDim2.fromOffset(24, 24); s.TextTransparency = 0.4
-        table.insert(flakes, s)
-    end
-    for i = 1, 3 do
-        local tri = Instance.new("Frame")
-        tri.Size = UDim2.fromOffset(80 - i*14, 36)
-        tri.Position = UDim2.new(0.5, 0, 0.85, i*20)
-        tri.AnchorPoint = Vector2.new(0.5, 0.5)
-        tri.BackgroundColor3 = C.green
-        tri.BackgroundTransparency = 0.5
-        tri.BorderSizePixel = 0
-        tri.Parent = frame
-        ThemeEngine.corner(tri, 4, false)
-    end
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -135, 1, 0)
+	lbl.Position = UDim2.fromOffset(10, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = string.format("%s %s", f.icon, f.name)
+	lbl.Font = Enum.Font.GothamSemibold
+	lbl.TextSize = m.bodySize
+	lbl.TextColor3 = Config.colors.white
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl.ZIndex = 29
+	lbl.Parent = row
 
-    TweenService:Create(barFill, TweenInfo.new(2.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(1, 0, 1, 0)}):Play()
+	if f.kind == "button" then
+		local badge = Instance.new("TextLabel")
+		badge.Size = UDim2.fromOffset(52, 22)
+		badge.Position = UDim2.new(1, -60, 0.5, -11)
+		badge.BackgroundColor3 = Config.colors.neon
+		badge.BackgroundTransparency = 0.25
+		badge.Text = "RUN"
+		badge.Font = Enum.Font.GothamBold
+		badge.TextSize = 11
+		badge.TextColor3 = Config.colors.white
+		badge.ZIndex = 29
+		badge.Parent = row
+		Theme.addCorner(badge, 6)
+		btn.MouseButton1Click:Connect(function()
+			Utils.tween(scaleObj, TweenInfo.new(0.08), { Scale = 1.03 })
+			task.delay(0.08, function() Utils.tween(scaleObj, TweenInfo.new(0.08), { Scale = 1.0 }) end)
+			f.Toggle()
+		end)
+	else
+		local swBg = Instance.new("TextButton")
+		swBg.Size = UDim2.fromOffset(36, 18)
+		swBg.Position = UDim2.new(1, -46, 0.5, -9)
+		swBg.Text = ""
+		swBg.AutoButtonColor = false
+		swBg.BackgroundColor3 = State.functions[f.name] and Config.colors.neon or Config.colors.bgDark
+		swBg.ZIndex = 31
+		swBg.Parent = row
+		Theme.addCorner(swBg, 9)
+		Theme.addStroke(swBg, Config.colors.neon, 1, 0.3)
 
-    local conn
-    conn = RunService.RenderStepped:Connect(function()
-        local t = tick()
-        for i, s in ipairs(flakes) do
-            local ang = t * 1.5 + (i * math.pi / 3)
-            s.Position = UDim2.new(0.5, math.cos(ang) * 120, 0.4, math.sin(ang) * 80)
-            s.Rotation = t * 60
-        end
-    end)
+		local knob = Instance.new("Frame")
+		knob.Size = UDim2.fromOffset(14, 14)
+		knob.Position = State.functions[f.name] and UDim2.fromOffset(20, 2) or UDim2.fromOffset(2, 2)
+		knob.BackgroundColor3 = Config.colors.white
+		knob.ZIndex = 32
+		knob.Parent = swBg
+		Theme.addCorner(knob, 7)
 
-    task.delay(2.9, function()
-        if conn then conn:Disconnect() end
-        for _, ch in ipairs(frame:GetDescendants()) do
-            if ch:IsA("TextLabel") then
-                TweenService:Create(ch, TweenInfo.new(0.4), {TextTransparency = 1}):Play()
-            elseif ch:IsA("Frame") then
-                TweenService:Create(ch, TweenInfo.new(0.4), {BackgroundTransparency = 1}):Play()
-            end
-        end
-        local tw = TweenService:Create(frame, TweenInfo.new(0.4), {BackgroundTransparency = 1})
-        tw:Play()
-        tw.Completed:Connect(function() Utils.safeDestroy(frame) end)
-    end)
+		local function onToggleClick()
+			Utils.tween(scaleObj, TweenInfo.new(0.08), { Scale = 1.03 })
+			task.delay(0.08, function() Utils.tween(scaleObj, TweenInfo.new(0.08), { Scale = 1.0 }) end)
+			f.Toggle()
+			local on = State.functions[f.name] == true
+			Utils.tween(swBg, TweenInfo.new(0.15), { BackgroundColor3 = on and Config.colors.neon or Config.colors.bgDark })
+			Utils.tween(knob, TweenInfo.new(0.15), { Position = on and UDim2.fromOffset(20, 2) or UDim2.fromOffset(2, 2) })
+		end
+
+		btn.MouseButton1Click:Connect(onToggleClick)
+		swBg.MouseButton1Click:Connect(onToggleClick)
+
+		if f.kind == "slider_toggle" and f.min and f.max then
+			local sKey = f.sliderKey or f.name
+			local sBar = Instance.new("Frame")
+			sBar.Size = UDim2.fromOffset(68, 8)
+			sBar.Position = UDim2.new(1, -122, 0.5, -4)
+			sBar.BackgroundColor3 = Config.colors.bgDark
+			sBar.ZIndex = 31
+			sBar.Parent = row
+			Theme.addCorner(sBar, 4)
+
+			local curVal = State.sliders[sKey] or f.default or f.min
+			local ratio = math.clamp((curVal - f.min) / math.max(0.001, f.max - f.min), 0, 1)
+			local sFill = Instance.new("Frame")
+			sFill.Size = UDim2.fromScale(ratio, 1)
+			sFill.BackgroundColor3 = Config.colors.neonBright
+			sFill.ZIndex = 32
+			sFill.Parent = sBar
+			Theme.addCorner(sFill, 4)
+
+			local sliding, activeInput = false, nil
+			sBar.InputBegan:Connect(function(inp)
+				if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+					sliding = true activeInput = inp
+				end
+			end)
+			Services.UserInputService.InputChanged:Connect(function(inp)
+				if sliding and inp == activeInput then
+					local r = math.clamp((inp.Position.X - sBar.AbsolutePosition.X) / math.max(1, sBar.AbsoluteSize.X), 0, 1)
+					sFill.Size = UDim2.fromScale(r, 1)
+					local v = f.min + (f.max - f.min) * r
+					State.sliders[sKey] = (f.max <= 5) and (math.floor(v * 10 + 0.5) / 10) or math.floor(v + 0.5)
+				end
+			end)
+			Services.UserInputService.InputEnded:Connect(function(inp)
+				if sliding and inp == activeInput then sliding = false activeInput = nil end
+			end)
+		end
+
+		if f.hasDropdown then
+			local targets = { "Murderer", "Sheriff", "Innocent", "Anyone" }
+			local dBtn = Instance.new("TextButton")
+			dBtn.Size = UDim2.fromOffset(64, 16)
+			dBtn.Position = UDim2.new(1, -120, 0, 2)
+			dBtn.BackgroundColor3 = Config.colors.bgDark
+			dBtn.Text = State.dropdowns["Combat Target"] or "Murderer"
+			dBtn.Font = Enum.Font.Gotham
+			dBtn.TextSize = 10
+			dBtn.TextColor3 = Config.colors.lavender
+			dBtn.ZIndex = 32
+			dBtn.Parent = row
+			Theme.addCorner(dBtn, 4)
+			dBtn.MouseButton1Click:Connect(function()
+				local idx = table.find(targets, State.dropdowns["Combat Target"] or "Murderer") or 1
+				local nxt = targets[(idx % #targets) + 1]
+				State.dropdowns["Combat Target"] = nxt
+				dBtn.Text = nxt
+			end)
+		end
+
+		if f.hasTextBox then
+			local tb = Instance.new("TextBox")
+			tb.Size = UDim2.fromOffset(72, 16)
+			tb.Position = UDim2.new(1, -124, 0, 2)
+			tb.BackgroundColor3 = Config.colors.bgDark
+			tb.Text = State.textboxes["Chat Spam Text"] or "Synt4xErr0r!"
+			tb.TextColor3 = Config.colors.white
+			tb.Font = Enum.Font.Gotham
+			tb.TextSize = 10
+			tb.ClearTextOnFocus = false
+			tb.ZIndex = 32
+			tb.Parent = row
+			Theme.addCorner(tb, 4)
+			tb:GetPropertyChangedSignal("Text"):Connect(function()
+				State.textboxes["Chat Spam Text"] = tb.Text
+			end)
+		end
+	end
+
+	featureRows[featName] = { row = row, stroke = rowStroke }
+	return row
 end
 
-local function createIcon(parent)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.fromOffset(Config.sizes.iconSize, Config.sizes.iconSize)
-    btn.Position = UDim2.new(1, -76, 0, 80) -- СПРАВА
-    btn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-    btn.Text = ""
-    btn.AutoButtonColor = false
-    btn.ZIndex = 100
-    btn.Parent = parent
-    ThemeEngine.corner(btn, Config.sizes.iconSize / 2, false)
+function UI.selectCategory(catName, highlightFeat)
+	State.activeCategory = catName
+	local m = Layout.getMetrics()
+	for name, info in pairs(categoryButtons) do
+		local active = (name == catName)
+		info.stroke.Color = active and Config.colors.neonBright or Config.colors.neon
+		info.stroke.Thickness = active and 2 or 1
+		info.bar.Visible = active
+	end
+	for _, ch in ipairs(State.ui.featureScroll:GetChildren()) do
+		if ch:IsA("Frame") then Utils.safeDestroy(ch) end
+	end
+	featureRows = {}
+	for _, cat in ipairs(Categories) do
+		if cat.name == catName then
+			for _, fName in ipairs(cat.functions) do createFeatureRow(State.ui.featureScroll, fName, m) end
+			break
+		end
+	end
+	if highlightFeat and featureRows[highlightFeat] then
+		local st = featureRows[highlightFeat].stroke
+		st.Color = Config.colors.neonBright
+		st.Thickness = 2
+		task.delay(1.5, function()
+			if st and st.Parent then st.Color = Config.colors.neon st.Thickness = 1 end
+		end)
+	end
+end
 
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = Color3.fromRGB(255, 255, 255)
-    stroke.Thickness = 2
-    stroke.Transparency = 0.2
-    stroke.Parent = btn
+function UI.populateCategories()
+	local m = Layout.getMetrics()
+	for _, cat in ipairs(Categories) do
+		local cell = Instance.new("TextButton")
+		cell.Size = UDim2.fromOffset(m.cellW - 8, Config.sizes.cellHeight)
+		cell.BackgroundColor3 = Config.colors.bgMid
+		cell.Text = string.format("%s %s", cat.icon, string.sub(cat.name, 1, 10))
+		cell.Font = Enum.Font.GothamSemibold
+		cell.TextSize = m.cellTextSize
+		cell.TextColor3 = Config.colors.white
+		cell.ZIndex = 26
+		cell.Parent = State.ui.categoryScroll
+		Theme.addCorner(cell, 6)
+		local st = Theme.addStroke(cell, Config.colors.neon, 1, 0.2)
 
-    local letter = ThemeEngine.label(btn, "S", 28, "frostWhite", Enum.Font.GothamBold, 1)
-    letter.TextColor3 = Color3.fromRGB(255, 255, 255)
-    letter.Size = UDim2.fromScale(1, 1)
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.fromOffset(3, Config.sizes.cellHeight)
+		bar.BackgroundColor3 = Config.colors.neonBright
+		bar.BorderSizePixel = 0
+		bar.Visible = false
+		bar.ZIndex = 28
+		bar.Parent = cell
 
-    RunService.RenderStepped:Connect(function()
-        local t = tick()
-        stroke.Transparency = 0.2 + math.sin(t * 2) * 0.2
-    end)
+		categoryButtons[cat.name] = { btn = cell, stroke = st, bar = bar }
+		cell.MouseButton1Click:Connect(function()
+			if State.ui.searchBox then State.ui.searchBox.Text = "" end
+			State.ui.searchScroll.Visible = false
+			State.ui.featureScroll.Visible = true
+			UI.selectCategory(cat.name)
+		end)
+	end
+	State.ui.categoryScroll.CanvasSize = UDim2.fromOffset(0, #Categories * 46 + 8)
+	UI.selectCategory("Main")
 
-    local dragging, dragStart, startPos
-    btn.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = true
-            dragStart = input.Position
-            startPos = btn.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End and dragging then
-                    dragging = false
-                    if (input.Position - dragStart).Magnitude < 5 then
-                        if State.ui.panel then
-                            State.ui.panel.Visible = not St
+	local searchToken = 0
+	State.ui.searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+		searchToken = searchToken + 1
+		local myToken = searchToken
+		task.delay(Config.searchDebounce, function()
+			if myToken ~= searchToken then return end
+			local q = string.lower(State.ui.searchBox.Text or "")
+			if q == "" then
+				State.ui.searchScroll.Visible = false
+				State.ui.featureScroll.Visible = true
+				return
+			end
+			for _, ch in ipairs(State.ui.searchScroll:GetChildren()) do
+				if ch:IsA("Frame") then Utils.safeDestroy(ch) end
+			end
+			State.ui.featureScroll.Visible = false
+			State.ui.searchScroll.Visible = true
+			local mNow, seen = Layout.getMetrics(), {}
+			for _, cat in ipairs(Categories) do
+				for _, fName in ipairs(cat.functions) do
+					if not seen[fName] and string.find(string.lower(fName), q, 1, true) then
+						seen[fName] = true
+						local r = createFeatureRow(State.ui.searchScroll, fName, mNow)
+						if r then
+							local jump = Instance.new("TextButton")
+							jump.Size = UDim2.fromOffset(22, 22)
+							jump.Position = UDim2.new(1, -148, 0.5, -11)
+							jump.BackgroundTransparency = 1
+							jump.Text = "↗"
+							jump.TextColor3 = Config.colors.lavender
+							jump.TextSize = 13
+							jump.ZIndex = 30
+							jump.Parent = r
+							jump.MouseButton1Click:Connect(function()
+								State.ui.searchBox.Text = ""
+								State.ui.searchScroll.Visible = false
+								State.ui.featureScroll.Visible = true
+								UI.selectCategory(cat.name, fName)
+							end)
+						end
+					end
+				end
+			end
+		end)
+	end)
+end
+
+-- ============================================
+-- 8. LOOP
+-- ============================================
+local Loop = {}
+
+function Loop.start()
+	local function updateVisuals(dt)
+		local t = tick()
+		if State.ui.cornerTitleGrad then State.ui.cornerTitleGrad.Offset = Vector2.new(math.sin(t * 1.5) * 0.5, 0) end
+		if State.ui.cornerTitleStroke then State.ui.cornerTitleStroke.Transparency = 0.55 + math.sin(t * 2) * 0.15 end
+		if State.ui.cornerFlake then State.ui.cornerFlake.Rotation = (t * 45) % 360 end
+		if State.ui.iconStroke then
+			local amp = State.menuOpen and 0.15 or 0.25
+			State.ui.iconStroke.Transparency = 0.4 + math.sin(t * math.pi) * amp
+		end
+
+		if not State.ui.panel or not State.ui.panel.Visible then return end
+		local pW, pH = State.ui.panel.AbsoluteSize.X, State.ui.panel.AbsoluteSize.Y
+		for _, flake in ipairs(snowflakes) do
+			local nx = math.clamp(flake.pos.X + math.sin(t * 2 + flake.phase) * flake.amp * dt, 0, math.max(10, pW))
+			local ny = flake.pos.Y + flake.speed * dt
+			if ny > pH + 10 then
+				ny = -10
+				nx = math.random(0, math.max(10, pW))
+			end
+			flake.pos = Vector2.new(nx, ny)
+			flake.rot = flake.rot + flake.rotSpeed * dt
+			flake.label.Position = UDim2.fromOffset(nx, ny)
+			flake.label.Rotation = flake.rot
+		end
+		if State.ui.treeFrame then State.ui.treeFrame.Rotation = math.sin(t * 0.5) * 2 end
+		if State.ui.starScale then State.ui.starScale.Scale = 1.075 + math.sin(t * math.pi) * 0.075 end
+		for _, orn in ipairs(ornaments) do orn.Frame.Rotation = math.sin(t * 0.8 + orn.phase) * 3 end
+		if State.ui.panelStroke then State.ui.panelStroke.Transparency = 0.5 + math.sin(t * 2) * 0.15 end
+	end
+
+	Utils.addConnection("MainRenderLoop", Services.RunService.RenderStepped:Connect(function(dt)
+		Utils.pcallW(updateVisuals, dt)
+	end))
+
+	-- Монитор раунда: строго по наличию инструмента (без циклической зависимости)
+	local roundAcc = 0
+	Utils.addConnection("RoundMonitor", Services.RunService.Heartbeat:Connect(function(dt)
+		roundAcc = roundAcc + dt
+		if roundAcc < Config.roundCheckRate then return end
+		roundAcc = 0
+
+		local m, s = nil, nil
+		for _, p in ipairs(Services.Players:GetPlayers()) do
+			if Utils.hasTool(p, "Knife") then m = p
+			elseif Utils.hasTool(p, "Gun") or Utils.hasTool(p, "Revolver") then s = p end
+		end
+		local inRound = (m ~= nil or s ~= nil)
+		if inRound and not State.round.active then
+			State.round.active = true
+			State.round.murderer = m
+			State.round.sheriff = s
+			State.round.startTime = tick()
+			State.secondChanceUsed = false
+			State.stats.rounds = State.stats.rounds + 1
+			updateStatTrackerText()
+			if State.functions["Role Banner"] then showRoleBannerUI(m and m.Name, s and s.Name, nil) end
+		elseif not inRound and State.round.active then
+			if Utils.isAlive(LocalPlayer) then State.stats.wins = State.stats.wins + 1 end
+			State.round.active = false
+			State.round.murderer = nil
+			State.round.sheriff = nil
+			State.round.predictedMurderer = nil
+			clearHighlights()
+			clearBillboards()
+			if State.functions["Click TP"] then Features["Click TP"].Disable() end
+			if State.functions["Fly"] then Features["Fly"].Disable() end
+			updateStatTrackerText()
+		else
+			State.round.murderer = m
+			State.round.sheriff = s
+		end
+	end))
+end
+
+-- ============================================
+-- 9. INIT
+-- ============================================
+local Init = {}
+
+local function hookPlayerDeaths(player)
+	local function onChar(char)
+		local hum = char:WaitForChild("Humanoid", 5)
+		if not hum then return end
+		Utils.addConnection("Died_" .. player.UserId, hum.Died:Connect(function()
+			if player == LocalPlayer then
+				State.stats.deaths = State.stats.deaths + 1
+				updateStatTrackerText()
+				if State.functions["Fly"] then Features["Fly"].Disable() end
+				if State.functions["Second Chance"] and not State.secondChanceUsed and State.round.active then
+					State.secondChanceUsed = true
+					local root = char:FindFirstChild("HumanoidRootPart")
+					local deathCF = root and root.CFrame
+					task.wait(0.5)
+					local _, _, newRoot = Utils.getCharacter(LocalPlayer)
+					if newRoot and deathCF then
+						pcall(function() newRoot.CFrame = deathCF end)
+						UI.notify("Second Chance активирован!", "success")
+					end
+				end
+			elseif State.round.active then
+				local myRole = Utils.getPlayerRole(LocalPlayer)
+				local deadRole = Utils.getPlayerRole(player)
+				if myRole == "Murderer" or (myRole == "Sheriff" and deadRole == "Murderer") then
+					State.stats.kills = State.stats.kills + 1
+					updateStatTrackerText()
+				end
+				pushKillFeedEntry(string.format("☠ %s (%s)", player.Name, deadRole))
+			end
+		end))
+	end
+	if player.Character then task.spawn(onChar, player.Character) end
+	Utils.addConnection("CharAdded_" .. player.UserId, player.CharacterAdded:Connect(onChar))
+end
+
+function Init.bindGlobalEvents()
+	for _, p in ipairs(Services.Players:GetPlayers()) do hookPlayerDeaths(p) end
+	Utils.addConnection("PlayerAdded", Services.Players.PlayerAdded:Connect(hookPlayerDeaths))
+
+	Utils.addConnection("LocalCharAdded", LocalPlayer.CharacterAdded:Connect(function(char)
+		State.character = char
+		State.humanoid = char:WaitForChild("Humanoid", 5)
+		State.rootPart = char:WaitForChild("HumanoidRootPart", 5)
+		if State.functions["Fly"] then Features["Fly"].Disable() end
+		if State.functions["Click TP"] then Features["Click TP"].Disable() end
+	end))
+
+	Utils.addConnection("LocalChatted", LocalPlayer.Chatted:Connect(function(msg)
+		local l = string.lower(msg)
+		if l == "sit on" or l == "sir on" then Features["Sit Emote"].Enable()
+		elseif l == "sit off" or l == "sir off" then Features["Sit Emote"].Disable() end
+	end))
+
+	Utils.addConnection("PlayerRemoving", Services.Players.PlayerRemoving:Connect(function(player)
+		Utils.disconnect("Died_" .. player.UserId)
+		Utils.disconnect("CharAdded_" .. player.UserId)
+		if State.highlights[player] then Utils.safeDestroy(State.highlights[player]) State.highlights[player] = nil end
+		if State.billboards[player] then Utils.safeDestroy(State.billboards[player]) State.billboards[player] = nil end
+		if State.round.active then pushKillFeedEntry(string.format("%s вышел из игры", player.Name)) end
+	end))
+
+	local cam = Utils.getCamera()
+	if cam then
+		Utils.addConnection("ViewportChange", cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+			Layout.recalculate()
+		end))
+	end
+end
+
+function Init.run()
+	UI.createBaseGui()
+	UI.createCornerTitle()
+	UI.createIconButton()
+	UI.createMainPanel()
+	UI.populateCategories()
+	Init.bindGlobalEvents()
+	Loop.start()
+
+	UI.showLoadingScreen(function()
+		if State.ui.iconBtn then State.ui.iconBtn.Visible = true end
+		if State.ui.cornerTitleHolder then State.ui.cornerTitleHolder.Visible = true end
+		UI.toggleMenu()
+		UI.notify("Synt4xErr0r v6.7 загружен", "success")
+	end)
+end
+
+Init.run()
+return Synt4xErr0r
+
