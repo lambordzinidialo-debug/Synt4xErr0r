@@ -1,18 +1,17 @@
 --[[
-  Aero | MM2 Coin AutoFarm  (Luau, Delta и другие исполнители)
-  Фарм монет -> после полного мешка: Sheriff стреляет в убийцу, Murderer убивает всех.
-  Уход от убийцы, быстрые перелёты между монетами, UI под палец.
+  Aero | MM2 Coin AutoFarm (Luau, Delta и другие исполнители)
+  Запустил - фармит. Мешок полон: Sheriff стреляет в убийцу, Murderer убивает всех.
+  Убийца рядом - уходит. Остановка: кнопка СТОП или getgenv().AeroMM2Cleanup()
 
-  Предположения (в игре не проверялись, см. кнопку Dump):
-   - монеты: Workspace.<карта>.CoinContainer, части с именем Coin_Server
-   - мешок: GUI-объект CashBag с дочерним Full (Visible=true когда полон)
+  Предположения (в игре не проверялись):
+   - монеты: Workspace.<карта>.CoinContainer, части Coin_Server
+   - мешок: GUI CashBag с дочерним Full
    - роли: Tool "Knife" = Murderer, Tool "Gun" = Sheriff
-   - ремоуты Gun/Knife НЕ зашиты: скрипт учит их из ПЕРВОГО ручного выстрела/удара
+   - ремоуты Gun/Knife не зашиты: учатся из первого ручного выстрела/удара
 ]]
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 
 local TAG = "[Aero/MM2]"
@@ -74,34 +73,24 @@ do
 	end
 end
 
--- настройки переживают повторный запуск
-local DEFAULTS = {
-	farm = false,        -- автофарм включён
-	evade = true,        -- уходить от убийцы
-	action = true,       -- финал по роли (Sheriff стреляет / Murderer убивает)
-	speed = 200,         -- студов/сек, 0 = мгновенный телепорт
-	evadeRadius = 35,    -- дистанция до убийцы, при которой уходим
-	dwell = 0.08,        -- сек ожидания сбора на монете
-	retryDelay = 2.5,    -- пауза для монеты, которую не удалось взять 3 раза
-	coinCap = 0,         -- резерв: лимит монет за раунд, 0 = только по GUI мешка
+-- фиксированные параметры, настроек нет
+local cfg = {
+	farm = true,
+	evade = true,
+	action = true,
+	speed = 200,         -- студов/сек
+	evadeRadius = 35,
+	dwell = 0.08,
+	retryDelay = 2.5,
+	coinCap = 0,
 	coinName = "Coin_Server",
-	skyOffset = 90,      -- подъём вверх, если безопасной монеты нет
-	shotRange = 22,      -- дистанция выстрела по убийце
+	skyOffset = 90,
+	shotRange = 22,
 	shotInterval = 0.7,
 	maxShots = 8,
-	killTimeout = 3,     -- сек на одну жертву
-	mapMargin = 40,      -- запас вокруг габаритов карты для списка жертв
+	killTimeout = 3,
+	mapMargin = 40,
 }
-
-if type(genv.AeroMM2Cfg) ~= "table" then
-	genv.AeroMM2Cfg = {}
-end
-local cfg = genv.AeroMM2Cfg
-for key, value in pairs(DEFAULTS) do
-	if cfg[key] == nil then
-		cfg[key] = value
-	end
-end
 
 local state = {
 	alive = true,
@@ -141,12 +130,14 @@ local function pause(sec)
 end
 
 local function setStatus(text)
-	if text == state.lastStatus then
-		return
-	end
 	state.lastStatus = text
-	if ui.status then
-		ui.status.Text = text
+end
+
+local notified = {}
+local function notifyOnce(text)
+	if not notified[text] then
+		notified[text] = true
+		warnf(text)
 	end
 end
 
@@ -714,7 +705,7 @@ local function fireGun(gun, aimPos)
 		gun:Activate()
 	end)
 	if not viaRemote and not learned.Gun and has("hookmetamethod") then
-		setStatus("Gun: ремоут не выучен, выстрели один раз вручную")
+		notifyOnce("Gun: ремоут не выучен, выстрели один раз вручную")
 	end
 end
 
@@ -793,7 +784,7 @@ local function stabVictim(knife, plr)
 		pause(0.12)
 	end
 	if not learned.Knife and has("hookmetamethod") then
-		setStatus("Knife: ремоут не выучен, ударь один раз вручную")
+		notifyOnce("Knife: ремоут не выучен, ударь один раз вручную")
 	end
 	return false
 end
@@ -888,85 +879,8 @@ local function tick()
 end
 
 ---------------------------------------------------------------------------
--- Dump: данные для проверки предположений в вашей версии игры
+-- Одна кнопка СТОП
 ---------------------------------------------------------------------------
-
-local function describeLearned(name)
-	local t = learned[name]
-	if not t then
-		return "не выучен"
-	end
-	local types = {}
-	for i = 1, t.args.n do
-		types[i] = typeof(t.args[i])
-	end
-	return string.format("%s:%s(%s)", t.remote:GetFullName(), t.method, table.concat(types, ","))
-end
-
-local function dump()
-	local lines = {}
-	local function add(s)
-		lines[#lines + 1] = s
-	end
-	add("executor: " .. execName)
-	add("role: " .. myRole())
-	if state.container and state.container.Parent then
-		add("CoinContainer: " .. state.container:GetFullName())
-		local n = 0
-		for _, ch in ipairs(state.container:GetChildren()) do
-			n += 1
-			if n > 5 then
-				break
-			end
-			add(string.format("  child: %s [%s]", ch.Name, ch.ClassName))
-		end
-	else
-		add("CoinContainer: не найден, дети Workspace:")
-		local n = 0
-		for _, ch in ipairs(workspace:GetChildren()) do
-			n += 1
-			if n > 40 then
-				break
-			end
-			add(string.format("  %s [%s]", ch.Name, ch.ClassName))
-		end
-	end
-	add(string.format("coins: %d, собрано: %d", coinCount, state.collected))
-	local bag = bagCache.gui or findBag()
-	add("CashBag: " .. (bag and bag:GetFullName() or "не найден"))
-	if bag then
-		local full = bag:FindFirstChild("Full", true)
-		if full and full:IsA("GuiObject") then
-			add(string.format("  Full: %s Visible=%s", full:GetFullName(), tostring(full.Visible)))
-		else
-			add("  Full: нет")
-		end
-	end
-	add("Gun remote: " .. describeLearned("Gun"))
-	add("Knife remote: " .. describeLearned("Knife"))
-	local text = table.concat(lines, "\n")
-	print(TAG .. " DUMP\n" .. text)
-	local clip = has("setclipboard")
-	if clip then
-		pcall(clip, text)
-		setStatus("Dump в консоли и в буфере")
-	else
-		setStatus("Dump в консоли (setclipboard нет)")
-	end
-end
-
----------------------------------------------------------------------------
--- UI (Instance.new, кнопки >= 40 px, перетаскивание только за шапку)
----------------------------------------------------------------------------
-
-local function make(class, props, parent)
-	local inst = Instance.new(class)
-	for k, v in pairs(props) do
-		inst[k] = v
-	end
-	inst.Parent = parent
-	return inst
-end
 
 local function guiParents()
 	local list = {}
@@ -985,13 +899,7 @@ local function guiParents()
 	return list
 end
 
-local COLOR_BG = Color3.fromRGB(24, 24, 30)
-local COLOR_HEAD = Color3.fromRGB(36, 36, 46)
-local COLOR_OFF = Color3.fromRGB(62, 62, 76)
-local COLOR_ON = Color3.fromRGB(40, 150, 88)
-local COLOR_TEXT = Color3.fromRGB(240, 240, 245)
-
-local function buildUi()
+local function buildStopButton()
 	local parents = guiParents()
 	for _, parent in ipairs(parents) do
 		pcall(function()
@@ -1001,11 +909,9 @@ local function buildUi()
 			end
 		end)
 	end
-
 	local gui = Instance.new("ScreenGui")
 	gui.Name = GUI_NAME
 	gui.ResetOnSpawn = false
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.DisplayOrder = 999
 	local attached = false
 	for _, parent in ipairs(parents) do
@@ -1018,220 +924,23 @@ local function buildUi()
 	end
 	if not attached then
 		gui:Destroy()
-		error("не удалось прикрепить ScreenGui ни в gethui, ни в CoreGui, ни в PlayerGui")
+		error("не удалось прикрепить ScreenGui")
 	end
 	ui.gui = gui
 
-	local WIDTH, ROW = 240, 42
-	local window = make("Frame", {
-		Name = "Window",
-		Position = UDim2.new(0, 12, 0.25, 0),
-		Size = UDim2.fromOffset(WIDTH, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = COLOR_BG,
-		BorderSizePixel = 0,
-	}, gui)
-	make("UICorner", { CornerRadius = UDim.new(0, 8) }, window)
-	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, window)
-
-	local header = make("Frame", {
-		Name = "Header",
-		LayoutOrder = 1,
-		Size = UDim2.new(1, 0, 0, 40),
-		BackgroundColor3 = COLOR_HEAD,
-		BorderSizePixel = 0,
-	}, window)
-	make("UICorner", { CornerRadius = UDim.new(0, 8) }, header)
-
-	local handle = make("TextLabel", {
-		Name = "DragHandle",
-		Size = UDim2.new(1, -80, 1, 0),
-		BackgroundTransparency = 1,
-		Text = "  Aero | MM2 Farm",
-		TextColor3 = COLOR_TEXT,
-		TextSize = 15,
-		Font = Enum.Font.GothamBold,
-		TextXAlignment = Enum.TextXAlignment.Left,
-	}, header)
-
-	local collapseBtn = make("TextButton", {
-		Name = "Collapse",
-		Position = UDim2.new(1, -80, 0, 0),
-		Size = UDim2.fromOffset(40, 40),
-		BackgroundColor3 = COLOR_OFF,
-		BorderSizePixel = 0,
-		Text = "-",
-		TextColor3 = COLOR_TEXT,
-		TextSize = 20,
-		Font = Enum.Font.GothamBold,
-	}, header)
-
-	local closeBtn = make("TextButton", {
-		Name = "Close",
-		Position = UDim2.new(1, -40, 0, 0),
-		Size = UDim2.fromOffset(40, 40),
-		BackgroundColor3 = Color3.fromRGB(170, 60, 60),
-		BorderSizePixel = 0,
-		Text = "X",
-		TextColor3 = COLOR_TEXT,
-		TextSize = 16,
-		Font = Enum.Font.GothamBold,
-	}, header)
-
-	local content = make("Frame", {
-		Name = "Content",
-		LayoutOrder = 2,
-		Size = UDim2.new(1, 0, 0, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 1,
-	}, window)
-	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) }, content)
-	make("UIPadding", {
-		PaddingTop = UDim.new(0, 6),
-		PaddingBottom = UDim.new(0, 6),
-		PaddingLeft = UDim.new(0, 6),
-		PaddingRight = UDim.new(0, 6),
-	}, content)
-
-	ui.status = make("TextLabel", {
-		Name = "Status",
-		LayoutOrder = 1,
-		Size = UDim2.new(1, 0, 0, 56),
-		BackgroundColor3 = COLOR_HEAD,
-		BorderSizePixel = 0,
-		Text = "Готов",
-		TextColor3 = COLOR_TEXT,
-		TextSize = 13,
-		TextWrapped = true,
-		Font = Enum.Font.Gotham,
-	}, content)
-	make("UICorner", { CornerRadius = UDim.new(0, 6) }, ui.status)
-
-	local function button(order, callback)
-		local b = make("TextButton", {
-			LayoutOrder = order,
-			Size = UDim2.new(1, 0, 0, ROW),
-			BackgroundColor3 = COLOR_OFF,
-			BorderSizePixel = 0,
-			TextColor3 = COLOR_TEXT,
-			TextSize = 14,
-			Font = Enum.Font.GothamMedium,
-			Text = "",
-		}, content)
-		make("UICorner", { CornerRadius = UDim.new(0, 6) }, b)
-		track(b.Activated:Connect(callback))
-		return b
-	end
-
-	local function refreshUi()
-		local function paint(btn, label, on)
-			btn.Text = label .. (on and ": ВКЛ" or ": ВЫКЛ")
-			btn.BackgroundColor3 = on and COLOR_ON or COLOR_OFF
-		end
-		paint(ui.farmBtn, "Автофарм", cfg.farm)
-		paint(ui.evadeBtn, "Уход от убийцы", cfg.evade)
-		paint(ui.actionBtn, "Финал по роли", cfg.action)
-		ui.speedLabel.Text = cfg.speed <= 0 and "Скорость: МГНОВЕННО" or ("Скорость: " .. cfg.speed)
-	end
-
-	ui.farmBtn = button(2, function()
-		cfg.farm = not cfg.farm
-		if not cfg.farm then
-			state.pin = nil
-		end
-		refreshUi()
-	end)
-	ui.evadeBtn = button(3, function()
-		cfg.evade = not cfg.evade
-		refreshUi()
-	end)
-	ui.actionBtn = button(4, function()
-		cfg.action = not cfg.action
-		refreshUi()
-	end)
-
-	local speedRow = make("Frame", {
-		Name = "SpeedRow",
-		LayoutOrder = 5,
-		Size = UDim2.new(1, 0, 0, ROW),
-		BackgroundTransparency = 1,
-	}, content)
-	local minus = make("TextButton", {
-		Size = UDim2.fromOffset(ROW, ROW),
-		BackgroundColor3 = COLOR_OFF,
-		BorderSizePixel = 0,
-		Text = "-",
-		TextColor3 = COLOR_TEXT,
-		TextSize = 22,
-		Font = Enum.Font.GothamBold,
-	}, speedRow)
-	make("UICorner", { CornerRadius = UDim.new(0, 6) }, minus)
-	ui.speedLabel = make("TextLabel", {
-		Position = UDim2.fromOffset(ROW + 4, 0),
-		Size = UDim2.new(1, -(ROW * 2 + 8), 1, 0),
-		BackgroundTransparency = 1,
-		TextColor3 = COLOR_TEXT,
-		TextSize = 14,
-		Font = Enum.Font.Gotham,
-		Text = "",
-	}, speedRow)
-	local plus = make("TextButton", {
-		Position = UDim2.new(1, -ROW, 0, 0),
-		Size = UDim2.fromOffset(ROW, ROW),
-		BackgroundColor3 = COLOR_OFF,
-		BorderSizePixel = 0,
-		Text = "+",
-		TextColor3 = COLOR_TEXT,
-		TextSize = 22,
-		Font = Enum.Font.GothamBold,
-	}, speedRow)
-	make("UICorner", { CornerRadius = UDim.new(0, 6) }, plus)
-	track(minus.Activated:Connect(function()
-		cfg.speed = math.max(0, cfg.speed - 40)
-		refreshUi()
-	end))
-	track(plus.Activated:Connect(function()
-		cfg.speed = math.min(800, cfg.speed + 40)
-		refreshUi()
-	end))
-
-	local dumpBtn = button(6, dump)
-	dumpBtn.Text = "Dump (пути, ремоуты, мешок)"
-
-	-- сворачивание и закрытие
-	track(collapseBtn.Activated:Connect(function()
-		content.Visible = not content.Visible
-		collapseBtn.Text = content.Visible and "-" or "+"
-	end))
-	track(closeBtn.Activated:Connect(function()
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.fromOffset(90, 42)
+	btn.Position = UDim2.new(0, 12, 0.3, 0)
+	btn.BackgroundColor3 = Color3.fromRGB(170, 60, 60)
+	btn.BorderSizePixel = 0
+	btn.Text = "СТОП"
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.TextSize = 16
+	btn.Font = Enum.Font.GothamBold
+	btn.Parent = gui
+	track(btn.Activated:Connect(function()
 		genv.AeroMM2Cleanup()
 	end))
-
-	-- перетаскивание только за шапку
-	local dragging, dragStart, startPos = false, nil, nil
-	track(handle.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			dragStart = input.Position
-			startPos = window.Position
-		end
-	end))
-	track(UserInputService.InputChanged:Connect(function(input)
-		if
-			dragging
-			and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch)
-		then
-			local d = input.Position - dragStart
-			window.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-		end
-	end))
-	track(UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = false
-		end
-	end))
-
-	refreshUi()
 end
 
 ---------------------------------------------------------------------------
@@ -1263,10 +972,9 @@ local function cleanup()
 end
 genv.AeroMM2Cleanup = cleanup
 
-local uiOk, uiErr = pcall(buildUi)
-if not uiOk then
-	warnf("UI не построен: " .. tostring(uiErr) .. ". Фарм включён без интерфейса, остановка: выполнить getgenv().AeroMM2Cleanup()")
-	cfg.farm = true
+local btnOk, btnErr = pcall(buildStopButton)
+if not btnOk then
+	warnf("кнопка СТОП не создана: " .. tostring(btnErr) .. ". Остановка: getgenv().AeroMM2Cleanup()")
 end
 
 installLearner()
