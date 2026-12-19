@@ -1,6 +1,6 @@
 --!nocheck
 --====================================================================
--- Synt4xErr0r MM2 AutoFarm v5.8 (Clean Bug-Fixed Build)
+-- Synt4xErr0r MM2 AutoFarm v5.8 (Clean Executable Build)
 --====================================================================
 ​local VERSION = "5.8"
 local TAG = "[Synt4xErr0r]"
@@ -12,7 +12,7 @@ local Workspace = game:GetService("Workspace")
 local TeleportService = game:GetService("TeleportService")
 local GuiService = game:GetService("GuiService")
 ​--====================================================================
--- 1. Определение возможностей исполнителя
+-- 1. Capabilities
 --====================================================================
 local function readGlobalSymbol(symbolName)
 local okEnv, envVal = pcall(function()
@@ -60,7 +60,7 @@ if SharedEnv.AeroMM2 and SharedEnv.AeroMM2.Cleanup then
 pcall(SharedEnv.AeroMM2.Cleanup)
 end
 ​--====================================================================
--- 2. Конфигурация
+-- 2. Config
 --====================================================================
 local function deepClone(source)
 if type(source) ~= "table" then
@@ -133,13 +133,13 @@ Config[key] = deepClone(defaultValue)
 end
 end
 ​--====================================================================
--- 3. Состояние, логгер и реестр очистки
+-- 3. State, Logger & Cleanup Registry
 --====================================================================
 local State = {
 Alive = true,
 InRound = false,
-RoundReason = "лобби / нет монет",
-Status = "Ожидание",
+RoundReason = "lobby / no coins",
+Status = "Idle",
 Role = "Innocent",
 Collected = 0,
 Total = 0,
@@ -149,7 +149,7 @@ GunGrabs = 0,
 BlockedKicks = 0,
 BlockedAC = 0,
 RiskScore = 0,
-RiskReason = "нет",
+RiskReason = "none",
 RemoteRate = 0,
 TouchRate = 0,
 SafeLocked = false,
@@ -196,7 +196,7 @@ end)
 LocalPlayer = ok and plr or nil
 end
 ​if not LocalPlayer then
-warn(TAG .. " LocalPlayer не найден")
+warn(TAG .. " LocalPlayer not found")
 return
 end
 ​local VirtualInputManager
@@ -224,6 +224,12 @@ if Capabilities.gethui then
 local ok, host = pcall(Capabilities.gethui)
 if ok and host then
 return host
+end
+end
+if RunService:IsStudio() then
+local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if playerGui then
+return playerGui
 end
 end
 return CoreGui
@@ -263,7 +269,7 @@ end)
 end
 end
 ​--====================================================================
--- 4. Кольцевые буферы, 267-Guard и безопасный Rejoin
+-- 4. Ring Buffers, 267-Guard & Rejoin
 --====================================================================
 local function createRingBuffer(capacity)
 return {
@@ -313,29 +319,29 @@ return
 end
 if State.RiskScore >= 35 and Config.UseLearned then
 Config.UseLearned = false
-logMsg("267-GUARD: отключил UseLearned (" .. reason .. ")")
+logMsg("267-GUARD: disabled UseLearned (" .. reason .. ")")
 end
 if State.RiskScore >= 50 and AllowTouchInterest then
 AllowTouchInterest = false
-logMsg("267-GUARD: отключил firetouchinterest (" .. reason .. ")")
+logMsg("267-GUARD: disabled firetouchinterest (" .. reason .. ")")
 end
 if State.RiskScore >= 65 and AllowPanicTeleport then
 AllowPanicTeleport = false
-logMsg("267-GUARD: отключил паник-телепорт (" .. reason .. ")")
+logMsg("267-GUARD: disabled panic teleport (" .. reason .. ")")
 end
 if State.RiskScore >= 80 and Config.Noclip then
 Config.Noclip = false
-logMsg("267-GUARD: отключил Noclip (" .. reason .. ")")
+logMsg("267-GUARD: disabled Noclip (" .. reason .. ")")
 end
 if State.RiskScore >= 90 and Config.Speed > 22 then
 Config.Speed = 22
-logMsg("267-GUARD: снизил Speed до 22 (" .. reason .. ")")
+logMsg("267-GUARD: capped Speed at 22 (" .. reason .. ")")
 end
 if State.RiskScore >= 100 and not State.SafeLocked then
 State.SafeLocked = true
 Config.Enabled = false
-State.Status = "267-GUARD: пауза"
-logMsg("267-GUARD: критический риск 100, пауза")
+State.Status = "267-GUARD: paused"
+logMsg("267-GUARD: critical risk 100, paused")
 end
 end
 ​local function queueSafeRejoin(reason)
@@ -355,16 +361,16 @@ end)
 end)
 if not ok then
 State.RejoinQueued = false
-logMsg("queue_on_teleport ошибка: " .. tostring(err))
+logMsg("queue_on_teleport error: " .. tostring(err))
 else
-logMsg("Режойн в очереди (" .. tostring(reason) .. ")")
+logMsg("Rejoin queued (" .. tostring(reason) .. ")")
 end
 end
 ​trackConnection(GuiService.ErrorMessageChanged:Connect(function(message)
 if typeof(message) == "string" then
 local lower = string.lower(message)
 if string.find(message, "267", 1, true) or string.find(lower, "kick", 1, true) then
-logMsg("ДЕТЕКТ 267/KICK: " .. message)
+logMsg("DETECT 267/KICK: " .. message)
 queueSafeRejoin("error_267")
 end
 end
@@ -411,7 +417,7 @@ end)
 end
 neutralizeAntiCheatSignals()
 ​--====================================================================
--- 5. Персонажи, инструменты и проверки иерархии
+-- 5. Characters, Tools & Hierarchy Helpers
 --====================================================================
 local function getLivingCharacter(player)
 if not player then
@@ -529,7 +535,7 @@ end
 return false
 end
 ​--====================================================================
--- 6. Детектор лобби/раунда, монеты и Auto Grab Gun
+-- 6. Round Detector, Coins & Auto Grab Gun
 --====================================================================
 local Roles = {}
 local KillVotes = {}
@@ -630,11 +636,11 @@ local dropPresent = hasValidGunDropInWorld()
 ​local inRound = myAlive and (coinsPresent or dropPresent)
 State.InRound = inRound
 ​if not myAlive then
-State.RoundReason = "лобби / нет перса"
+State.RoundReason = "lobby / no char"
 elseif not coinsPresent and not dropPresent then
-State.RoundReason = "лобби / нет монет"
+State.RoundReason = "lobby / no coins"
 else
-State.RoundReason = "раунд"
+State.RoundReason = "in_round"
 end
 ​if not inRound then
 restoreAllGunHitboxes()
@@ -670,7 +676,7 @@ return
 end
 if not GunDrops[part] then
 GunDrops[part] = os.clock()
-logMsg("Пушка на земле (" .. sourceReason .. "): " .. part:GetFullName())
+logMsg("GunDrop (" .. sourceReason .. "): " .. part:GetFullName())
 end
 applyGunHitbox(part)
 end
@@ -697,7 +703,7 @@ end
 if entry.count == Config.BurstSize then
 LearnedCoinNames[lowerName] = true
 Config.LearnedCoinNames[#Config.LearnedCoinNames + 1] = lowerName
-logMsg("Автообучение монет: '" .. lowerName .. "' (" .. entry.count .. " шт.)")
+logMsg("Learned coin: '" .. lowerName .. "' (" .. entry.count .. ")")
 for _, part in ipairs(entry.parts) do
 if part.Parent then
 addLearnedCoin(part)
@@ -711,7 +717,7 @@ if instance.Parent == Workspace and classifyTool(instance) == "gun" then
 task.spawn(function()
 local handle = instance:WaitForChild("Handle", 1)
 if handle then
-registerGunDrop(handle, "Tool в Workspace")
+registerGunDrop(handle, "Workspace Tool")
 end
 end)
 end
@@ -722,7 +728,7 @@ return
 end
 local lowerName = string.lower(instance.Name)
 if string.find(lowerName, "gundrop", 1, true) then
-registerGunDrop(instance, "имя GunDrop")
+registerGunDrop(instance, "GunDrop name")
 return
 end
 if isCoinName(lowerName) then
@@ -739,7 +745,7 @@ end
 if os.clock() < dropWatchUntil and dropWatchPos and dropWatchCount < 3
 and (instance.Position - dropWatchPos).Magnitude < 40 and not isInsideCharacterOrTool(instance) then
 dropWatchCount += 1
-registerGunDrop(instance, "после смерти шерифа")
+registerGunDrop(instance, "sheriff death")
 return
 end
 if LearnedCoinNames[lowerName] then
@@ -804,7 +810,7 @@ if string.lower(part.Name) == name then
 forgetWorkspaceInstance(part)
 end
 end
-logMsg("Имя '" .. name .. "' удалено из автообучения монет")
+logMsg("Forgot learned coin: '" .. name .. "'")
 end
 ​trackConnection(Workspace.DescendantAdded:Connect(function(inst)
 pcall(considerWorkspaceInstance, inst)
@@ -825,7 +831,7 @@ coinCount += 1
 elseif LearnedCoinNames[lowerName] and not LearnedCoins[desc] and not isInsideCharacterOrTool(desc) then
 addLearnedCoin(desc)
 elseif isRealGunDropPart(desc) then
-registerGunDrop(desc, "начальный скан")
+registerGunDrop(desc, "initial scan")
 end
 end
 scanned += 1
@@ -835,11 +841,11 @@ end
 end
 end)
 if not ok then
-logMsg("Начальный скан Workspace: " .. tostring(err))
+logMsg("Initial scan error: " .. tostring(err))
 end
 end)
 ​--====================================================================
--- 7. Калибровка баланса сумки (PlayerGui)
+-- 7. Bag Balance Calibration
 --====================================================================
 local LabelCache = {}
 local LastLabelVals = {}
@@ -918,7 +924,7 @@ end
 end
 end)
 if not ok then
-logMsg("Индексация PlayerGui: " .. tostring(err))
+logMsg("PlayerGui index error: " .. tostring(err))
 end
 end)
 end
@@ -955,14 +961,14 @@ local score = votes * 2
 + (MaxSeenVals[label] and 1 or 0)
 + (ancestorHasCoinName(label) and 1 or 0)
 if score > bestScore then
-bestLabel, bestScore, bestSource = label, score, "авто-калибровка"
+bestLabel, bestScore, bestSource = label, score, "auto"
 end
 end
 end
 ​if not bestLabel then
 for label in pairs(MaxSeenVals) do
 if LastLabelVals[label] and ancestorHasCoinName(label) then
-bestLabel, bestSource = label, "подсказка"
+bestLabel, bestSource = label, "hint"
 break
 end
 end
@@ -970,7 +976,7 @@ end
 ​if bestLabel ~= State.BalLabel then
 State.BalLabel = bestLabel
 if bestLabel then
-logMsg("Метка баланса (" .. bestSource .. "): " .. getInstancePath(bestLabel))
+logMsg("Balance label (" .. bestSource .. "): " .. getInstancePath(bestLabel))
 end
 end
 ​if bestLabel then
@@ -1002,7 +1008,7 @@ if State.BalValue then
 local suffix = State.BalMax and ("/" .. State.BalMax) or ""
 return ("%d%s (%s)"):format(State.BalValue, suffix, State.BalSource)
 end
-return "не найден"
+return "none"
 end
 ​local function getBalanceCandidates()
 local rows = {}
@@ -1025,28 +1031,28 @@ end)
 local lines = {}
 for i = 1, math.min(8, #rows) do
 local r = rows[i]
-lines[i] = ("%s=%d г:%d ш:%d"):format(r.label.Name, r.val, r.votes, r.noise)
+lines[i] = ("%s=%d v:%d n:%d"):format(r.label.Name, r.val, r.votes, r.noise)
 end
 return lines
 end
 ​local function getLeaderstatCoinText()
 local leaderstats = LocalPlayer:FindFirstChild("leaderstats")
 if not leaderstats then
-return "нет"
+return "none"
 end
 for _, child in ipairs(leaderstats:GetChildren()) do
 if child:IsA("ValueBase") and string.find(string.lower(child.Name), "coin", 1, true) then
 return child.Name .. "=" .. tostring(child.Value)
 end
 end
-return "нет"
+return "none"
 end
 ​local function isBagFull()
 if State.BagFlag then
 return true
 end
 if State.BalValue then
-if State.BalSource == "подсказка" and State.Collected < 3 then
+if State.BalSource == "hint" and State.Collected < 3 then
 return false
 end
 if State.BalMax then
@@ -1057,7 +1063,7 @@ end
 return State.Collected >= Config.Cap
 end
 ​--====================================================================
--- 8. Хук ремоутов
+-- 8. Remote Hook
 --====================================================================
 local RemoteNet = {
 learned = {},
@@ -1245,7 +1251,7 @@ task.wait(0.4)
 end
 end)
 ​--====================================================================
--- 9. Определение ролей и слежка за смертями
+-- 9. Roles & Death Watcher
 --====================================================================
 local function recomputeRoles()
 local newRoles = {}
@@ -1386,7 +1392,7 @@ names[#names + 1] = "bp:" .. t.Name .. "=" .. classifyTool(t)
 end
 end
 end
-logMsg(plr.Name .. " тулзы: " .. (#names > 0 and table.concat(names, ", ") or "нет") .. " | роль: " .. tostring(Roles[plr]))
+logMsg(plr.Name .. " tools: " .. (#names > 0 and table.concat(names, ", ") or "none") .. " | role: " .. tostring(Roles[plr]))
 end
 end
 end
@@ -1403,7 +1409,7 @@ table.clear(KillVotes)
 end
 trackConnection(LocalPlayer.CharacterAdded:Connect(resetRoundState))
 ​--====================================================================
--- 10. Анти-флинг, Noclip и Wallbang Aim
+-- 10. Anti-Fling, Noclip & Wallbang Aim
 --====================================================================
 local noclipCache = { parts = {}, char = nil, refreshedAt = 0 }
 ​trackConnection(RunService.Stepped:Connect(function()
@@ -1480,7 +1486,7 @@ end)
 end
 end
 ​--====================================================================
--- 11. Движение, сбор монет, уход от мардера и Auto Grab Gun
+-- 11. Movement, Coins, Evade & GrabGun
 --====================================================================
 local function touchPartSafely(root, part)
 if not Capabilities.firetouchinterest or not AllowTouchInterest then
@@ -1745,7 +1751,7 @@ local _, _, murdererRoot = getMurdererInfo()
 if murdererRoot and (murdererRoot.Position - bestPart.Position).Magnitude < Config.GunSafeDistanceFromMurderer then
 return false
 end
-State.Status = "Беру выпавшую пушку"
+State.Status = "Grabbing gun"
 touchPartSafely(root, bestPart)
 moveCharacterTo(root, bestPart.Position, bestPart, 3.5, 1.35, function()
 return not State.InRound or not isRealGunDropPart(bestPart)
@@ -1765,7 +1771,7 @@ task.wait(0.12)
 return true
 end
 ​--====================================================================
--- 12. ESP и трассеры
+-- 12. ESP & Tracers
 --====================================================================
 local ROLE_COLORS = {
 Murderer = Color3.fromRGB(255, 60, 60),
@@ -1943,7 +1949,7 @@ task.wait(0.2)
 end
 end)
 ​--====================================================================
--- 13. Главный цикл автофарма и телеметрия 267
+-- 13. AutoFarm Loop & 267 Telemetry
 --====================================================================
 local function engageMurderer(root, humanoid, gun, prefix)
 local mPlr, mChar, mRoot = getMurdererInfo()
@@ -1959,12 +1965,12 @@ end
 State.AimPoint = nil
 local root, _, humanoid = getLocalRoot()
 if not root then
-State.Status = "Нет персонажа"
+State.Status = "No character"
 task.wait(0.5)
 return
 end
 ​if not detectRoundState() then
-State.Status = "Лобби (" .. State.RoundReason .. ")"
+State.Status = "Lobby (" .. State.RoundReason .. ")"
 task.wait(0.5)
 return
 end
@@ -1990,7 +1996,7 @@ bagFull
 or (role == "Hero" and Config.HeroInstant and murdererDist < 18)
 or (Config.Opportunistic and murdererDist < 14)
 ) then
-if engageMurderer(root, humanoid, gun, role == "Hero" and "Герой: " or "Шериф: ") then
+if engageMurderer(root, humanoid, gun, role == "Hero" and "Hero: " or "Sheriff: ") then
 return
 end
 end
@@ -2005,54 +2011,54 @@ local readyToFinish = Config.EndRound and (bagFull or (emptyCoinsSince ~= nil an
 ​if readyToFinish then
 if gun then
 if not murdererRoot then
-State.Status = "Шериф: мардер не найден"
+State.Status = "Sheriff: no murderer"
 dumpPlayerTools(false)
 task.wait(0.3)
 return
 end
-engageMurderer(root, humanoid, gun, "Шериф: ")
+engageMurderer(root, humanoid, gun, "Sheriff: ")
 elseif knife then
 local tPlr, tChar, tRoot = findNearestTarget(root.Position)
 if not tRoot then
-State.Status = "Убийца: целей нет"
+State.Status = "Murderer: no targets"
 task.wait(0.3)
 return
 end
-State.Status = "Убийца: " .. tPlr.Name
+State.Status = "Murderer: " .. tPlr.Name
 attackTarget(root, humanoid, knife, "knife", tPlr, tChar, tRoot)
 task.wait(0.15)
 elseif threat then
-State.Status = "Уход от мардера"
+State.Status = "Evading"
 evadeMurderer(root, evadeRoot)
 else
-State.Status = "Жду конца раунда"
+State.Status = "Waiting end"
 task.wait(0.15)
 end
 return
 end
 ​if threat then
-State.Status = "Уход от мардера"
+State.Status = "Evading"
 evadeMurderer(root, evadeRoot)
 return
 end
 ​if bagFull then
-State.Status = "Мешок полон"
+State.Status = "Bag full"
 task.wait(0.5)
 return
 end
 ​if not Config.FarmCoins then
-State.Status = "Фарм выключен"
+State.Status = "Farm off"
 task.wait(0.3)
 return
 end
 ​local coin = selectCoinTarget(root.Position, evadeRoot)
 if not coin then
-State.Status = (totalCoins <= 0) and "Монет нет" or "Монеты у мардера"
+State.Status = (totalCoins <= 0) and "No coins" or "Coins unsafe"
 task.wait(0.3)
 return
 end
 ​local coinPos = coin.Position
-State.Status = ("Монета %d%s"):format(State.Collected + 1, LearnedCoins[coin] and " (выуч.)" or "")
+State.Status = ("Coin %d%s"):format(State.Collected + 1, LearnedCoins[coin] and " (learned)" or "")
 local reached, reason = moveCharacterTo(root, coinPos, coin, 15, 1, function()
 local _, _, mRoot = getMurdererInfo()
 return Config.Evade and not knife and mRoot ~= nil and (root.Position - mRoot.Position).Magnitude < Config.EvadeDist
@@ -2091,20 +2097,20 @@ end)
 ​task.spawn(function()
 while State.Alive do
 if not Config.Enabled then
-State.Status = State.SafeLocked and "267-GUARD: пауза" or "Выключено"
+State.Status = State.SafeLocked and "267-GUARD: paused" or "Off"
 State.AimPoint = nil
 task.wait(0.3)
 else
 local ok, err = pcall(stepAutoFarm)
 if not ok then
-logMsg("Цикл автофарма: " .. tostring(err))
+logMsg("AutoFarm loop error: " .. tostring(err))
 task.wait(0.5)
 end
 end
 end
 end)
 ​--====================================================================
--- 14. Неоновый UI Synt4xErr0r
+-- 14. Neon UI
 --====================================================================
 local NEON_THEMES = {
 purple = {
@@ -2207,7 +2213,7 @@ Text = "",
 addCorner(pill, 14)
 ​local function refresh()
 local enabled = getter()
-pill.Text = enabled and "ВКЛ" or "ВЫКЛ"
+pill.Text = enabled and "ON" or "OFF"
 pill.BackgroundColor3 = enabled and Theme.on or Theme.off
 end
 ​trackUiConnection(row.Activated:Connect(function()
@@ -2282,7 +2288,7 @@ addCorner(button)
 trackUiConnection(button.Activated:Connect(function()
 local ok, err = pcall(callback)
 if not ok then
-logMsg("Кнопка '" .. title .. "': " .. tostring(err))
+logMsg("Button '" .. title .. "': " .. tostring(err))
 end
 end))
 return button
@@ -2357,13 +2363,13 @@ end
 local lines = {}
 for _, kind in ipairs({ "gun", "knife" }) do
 local entry = RemoteNet.learned[kind]
-local label = (kind == "gun") and "Выстрел: " or "Удар: "
-lines[#lines + 1] = label .. (entry and (getInstancePath(entry.remote) .. " (" .. entry.method .. ")") or "не выучен")
+local label = (kind == "gun") and "Gun: " or "Knife: "
+lines[#lines + 1] = label .. (entry and (getInstancePath(entry.remote) .. " (" .. entry.method .. ")") or "none")
 end
-lines[#lines + 1] = "Монет: " .. (coinCount + learnedCoinCount)
-.. " | Пушек: " .. countMap(GunDrops)
-.. " | Подобрано: " .. State.GunGrabs
-.. " | Зона: " .. State.RoundReason
+lines[#lines + 1] = "Coins: " .. (coinCount + learnedCoinCount)
+.. " | Guns: " .. countMap(GunDrops)
+.. " | Grabs: " .. State.GunGrabs
+.. " | Zone: " .. State.RoundReason
 return table.concat(lines, "\n")
 end
 ​local function buildInterface()
@@ -2457,7 +2463,7 @@ end)
 end
 end)
 end
-​local tabNames = { "Фарм", "ESP", "Опции", "Debug", "Инфо" }
+​local tabNames = { "Farm", "ESP", "Options", "Debug", "Info" }
 local pages, tabButtons = {}, {}
 ​local function createPage(index)
 local sf = createInstance("ScrollingFrame", {
@@ -2510,8 +2516,7 @@ trackUiConnection(tabButtons[i].Activated:Connect(function()
 selectTab(idx)
 end))
 end
-​-- Вкладка 1: Фарм
-local farmPage = pages[1]
+​local farmPage = pages[1]
 local farmBtn = createInstance("TextButton", {
 Size = UDim2.new(1, 0, 0, 54),
 BorderSizePixel = 0,
@@ -2523,7 +2528,7 @@ LayoutOrder = nextLayoutOrder(farmPage),
 }, farmPage)
 addCorner(farmBtn)
 ​local function refreshFarmBtn()
-farmBtn.Text = Config.Enabled and "AUTO FARM: ВКЛ" or "AUTO FARM: ВЫКЛ"
+farmBtn.Text = Config.Enabled and "AUTO FARM: ON" or "AUTO FARM: OFF"
 farmBtn.BackgroundColor3 = Config.Enabled and Theme.on or Theme.off
 end
 ​trackUiConnection(farmBtn.Activated:Connect(function()
@@ -2534,28 +2539,28 @@ State.AimPoint = nil
 restoreAllGunHitboxes()
 end
 refreshFarmBtn()
-notifyUser(Config.Enabled and "AUTO FARM включён" or "AUTO FARM выключен")
+notifyUser(Config.Enabled and "AUTO FARM ON" or "AUTO FARM OFF")
 end))
 registerRefresher(farmPage, refreshFarmBtn)
 refreshFarmBtn()
 ​addInfoCard(farmPage, function()
-return ("Статус: %s | Зона: %s\nRisk: %d%% (%s) | Роль: %s\nRem/s: %d | Kick blk: %d | AC blk: %d\nБаланс: %s\nСобрано: %d / сессия: %d / раундов: %d")
+return ("Status: %s | Zone: %s\nRisk: %d%% (%s) | Role: %s\nRem/s: %d | Kick blk: %d | AC blk: %d\nBal: %s\nBag: %d / session: %d / rounds: %d")
 :format(State.Status, State.RoundReason, State.RiskScore, State.RiskReason, State.Role,
 State.RemoteRate, State.BlockedKicks, State.BlockedAC, formatBalanceText(),
 State.Collected, State.Total, State.Rounds)
 end)
-​addToggleRow(farmPage, "Фарм монет", function() return Config.FarmCoins end, function(v) Config.FarmCoins = v end)
+​addToggleRow(farmPage, "Farm Coins", function() return Config.FarmCoins end, function(v) Config.FarmCoins = v end)
 addToggleRow(farmPage, "Auto Grab Gun", function() return Config.GrabGun end, function(v) Config.GrabGun = v end)
-addToggleRow(farmPage, "Большой хитбокс пистолета", function() return Config.BigGunHitbox end, function(v)
+addToggleRow(farmPage, "Big Gun Hitbox", function() return Config.BigGunHitbox end, function(v)
 Config.BigGunHitbox = v
 if not v then restoreAllGunHitboxes() end
 end)
-addToggleRow(farmPage, "Анти-флинг (авто)", function() return Config.AntiFling end, function(v) Config.AntiFling = v end)
+addToggleRow(farmPage, "Anti-Fling", function() return Config.AntiFling end, function(v) Config.AntiFling = v end)
 addToggleRow(farmPage, "Wallbang Aim", function() return Config.WallbangAim end, function(v) Config.WallbangAim = v end)
-addToggleRow(farmPage, "Уход от мардера", function() return Config.Evade end, function(v) Config.Evade = v end)
-addToggleRow(farmPage, "Завершать раунд по роли", function() return Config.EndRound end, function(v) Config.EndRound = v end)
-addStepperRow(farmPage, "Скорость", function() return Config.Speed end, function(v) Config.Speed = v end, 5, 10, 200)
-addActionButton(farmPage, "Safe Rejoin (текущий сервер)", Theme.accent, function()
+addToggleRow(farmPage, "Evade Murderer", function() return Config.Evade end, function(v) Config.Evade = v end)
+addToggleRow(farmPage, "End Round", function() return Config.EndRound end, function(v) Config.EndRound = v end)
+addStepperRow(farmPage, "Speed", function() return Config.Speed end, function(v) Config.Speed = v end, 5, 10, 200)
+addActionButton(farmPage, "Safe Rejoin", Theme.accent, function()
 State.RejoinQueued = false
 queueSafeRejoin("manual_ui")
 local ok, err = pcall(function()
@@ -2565,24 +2570,22 @@ if not ok then
 notifyUser("Rejoin err: " .. tostring(err))
 end
 end)
-​-- Вкладка 2: ESP
-local espPage = pages[2]
-addToggleRow(espPage, "ESP игроков", function() return Config.ESP end, function(v) Config.ESP = v end)
-addToggleRow(espPage, "Подписи", function() return Config.ESPNames end, function(v) Config.ESPNames = v end)
-addToggleRow(espPage, "Показывать дистанцию", function() return Config.ShowDist end, function(v) Config.ShowDist = v end)
-addToggleRow(espPage, "Трейсеры (нужен Drawing)", function() return Config.Tracers end, function(v)
+​local espPage = pages[2]
+addToggleRow(espPage, "Player ESP", function() return Config.ESP end, function(v) Config.ESP = v end)
+addToggleRow(espPage, "Names", function() return Config.ESPNames end, function(v) Config.ESPNames = v end)
+addToggleRow(espPage, "Distance", function() return Config.ShowDist end, function(v) Config.ShowDist = v end)
+addToggleRow(espPage, "Tracers (Drawing)", function() return Config.Tracers end, function(v)
 if v and not drawingAvailable then
-notifyUser("Drawing недоступен")
+notifyUser("Drawing unavailable")
 return
 end
 Config.Tracers = v
 end)
 addInfoCard(espPage, function()
-return "Красный: Murderer\nСиний: Sheriff\nЖёлтый: Hero\nФиолетовый: Innocent"
+return "Red: Murderer\nBlue: Sheriff\nYellow: Hero\nPurple: Innocent"
 end)
-​-- Вкладка 3: Опции
-local optPage = pages[3]
-addActionButton(optPage, "Неон-тема (purple / violet / cyber)", Theme.accent, function()
+​local optPage = pages[3]
+addActionButton(optPage, "Neon Theme (purple/violet/cyber)", Theme.accent, function()
 local order = { "purple", "violet", "cyber" }
 local nextIdx = 1
 for i, key in ipairs(order) do
@@ -2595,75 +2598,74 @@ Config.NeonHue = order[nextIdx]
 Theme = NEON_THEMES[Config.NeonHue]
 task.defer(function()
 buildInterface()
-notifyUser("Тема применена: " .. Config.NeonHue)
+notifyUser("Theme: " .. Config.NeonHue)
 end)
 end)
-addToggleRow(optPage, "267-Guard (адаптивный)", function() return Config.SafeMode267 end, function(v) Config.SafeMode267 = v end)
-addToggleRow(optPage, "Анти-AFK и перехват Kick", function() return Config.AntiKick end, function(v) Config.AntiKick = v end)
-addToggleRow(optPage, "Режойн в очереди при 267/Kick", function() return Config.RejoinOnKick end, function(v) Config.RejoinOnKick = v end)
+addToggleRow(optPage, "267-Guard", function() return Config.SafeMode267 end, function(v) Config.SafeMode267 = v end)
+addToggleRow(optPage, "Anti-AFK / Kick", function() return Config.AntiKick end, function(v) Config.AntiKick = v end)
+addToggleRow(optPage, "Rejoin on 267/Kick", function() return Config.RejoinOnKick end, function(v) Config.RejoinOnKick = v end)
 addToggleRow(optPage, "Anti-Cheat Guard", function() return Config.AntiCheatGuard end, function(v)
 Config.AntiCheatGuard = v
 neutralizeAntiCheatSignals()
 end)
-addToggleRow(optPage, "Кластерный фарм (выкл = ближайшая)", function() return Config.ClusterFarm end, function(v) Config.ClusterFarm = v end)
-addToggleRow(optPage, "Самообучение", function() return Config.AutoLearn end, function(v) Config.AutoLearn = v end)
-addToggleRow(optPage, "Стрелять выученным ремоутом", function() return Config.UseLearned end, function(v) Config.UseLearned = v end)
-addToggleRow(optPage, "Noclip при фарме", function() return Config.Noclip end, function(v) Config.Noclip = v end)
-addToggleRow(optPage, "Герой охотится до мешка", function() return Config.HeroInstant end, function(v) Config.HeroInstant = v end)
-addToggleRow(optPage, "Шериф в упор до мешка", function() return Config.Opportunistic end, function(v) Config.Opportunistic = v end)
-addStepperRow(optPage, "Размер хитбокса пушки", function() return Config.GunHitboxSize end, function(v) Config.GunHitboxSize = v end, 8, 16, 120)
-addStepperRow(optPage, "Лимит ремоутов/сек", function() return Config.MaxRemoteRate end, function(v) Config.MaxRemoteRate = v end, 2, 6, 60)
-addStepperRow(optPage, "Лимит сумки", function() return Config.Cap end, function(v) Config.Cap = v end, 5, 5, 100)
-addStepperRow(optPage, "Неудачных сборов до мешка", function() return Config.FailLimit end, function(v) Config.FailLimit = v end, 1, 2, 10)
-addStepperRow(optPage, "Дистанция ухода", function() return Config.EvadeDist end, function(v) Config.EvadeDist = v end, 5, 10, 80)
-addStepperRow(optPage, "Паника (телепорт)", function() return Config.PanicDist end, function(v) Config.PanicDist = v end, 2, 4, 30)
-addStepperRow(optPage, "Дистанция за спиной цели", function() return Config.KnifeBehindOffset end, function(v) Config.KnifeBehindOffset = v end, 1, 2, 12)
-addStepperRow(optPage, "Пачка для автопоиска монет", function() return Config.BurstSize end, function(v) Config.BurstSize = v end, 1, 3, 30)
-addInputBox(optPage, "Добавить имя монеты", function(t)
+addToggleRow(optPage, "Cluster Farm", function() return Config.ClusterFarm end, function(v) Config.ClusterFarm = v end)
+addToggleRow(optPage, "AutoLearn", function() return Config.AutoLearn end, function(v) Config.AutoLearn = v end)
+addToggleRow(optPage, "Use Learned Remote", function() return Config.UseLearned end, function(v) Config.UseLearned = v end)
+addToggleRow(optPage, "Noclip", function() return Config.Noclip end, function(v) Config.Noclip = v end)
+addToggleRow(optPage, "Hero Instant", function() return Config.HeroInstant end, function(v) Config.HeroInstant = v end)
+addToggleRow(optPage, "Sheriff Opportunistic", function() return Config.Opportunistic end, function(v) Config.Opportunistic = v end)
+addStepperRow(optPage, "Gun Hitbox", function() return Config.GunHitboxSize end, function(v) Config.GunHitboxSize = v end, 8, 16, 120)
+addStepperRow(optPage, "Remote Rate Cap", function() return Config.MaxRemoteRate end, function(v) Config.MaxRemoteRate = v end, 2, 6, 60)
+addStepperRow(optPage, "Bag Cap", function() return Config.Cap end, function(v) Config.Cap = v end, 5, 5, 100)
+addStepperRow(optPage, "Fail Limit", function() return Config.FailLimit end, function(v) Config.FailLimit = v end, 1, 2, 10)
+addStepperRow(optPage, "Evade Dist", function() return Config.EvadeDist end, function(v) Config.EvadeDist = v end, 5, 10, 80)
+addStepperRow(optPage, "Panic Dist", function() return Config.PanicDist end, function(v) Config.PanicDist = v end, 2, 4, 30)
+addStepperRow(optPage, "Knife Offset", function() return Config.KnifeBehindOffset end, function(v) Config.KnifeBehindOffset = v end, 1, 2, 12)
+addStepperRow(optPage, "Burst Size", function() return Config.BurstSize end, function(v) Config.BurstSize = v end, 1, 3, 30)
+addInputBox(optPage, "Add coin name", function(t)
 Config.CoinNames[#Config.CoinNames + 1] = t
-notifyUser("Добавлено: " .. t)
+notifyUser("Added: " .. t)
 end)
-addInputBox(optPage, "Добавить слово пушки", function(t)
+addInputBox(optPage, "Add gun word", function(t)
 Config.GunWords[#Config.GunWords + 1] = t
 table.clear(ToolCache)
-notifyUser("Добавлено: " .. t)
+notifyUser("Added: " .. t)
 end)
-addInputBox(optPage, "Добавить слово ножа", function(t)
+addInputBox(optPage, "Add knife word", function(t)
 Config.KnifeWords[#Config.KnifeWords + 1] = t
 table.clear(ToolCache)
-notifyUser("Добавлено: " .. t)
+notifyUser("Added: " .. t)
 end)
-addActionButton(optPage, "Сбросить калибровку баланса", Theme.accent, function()
+addActionButton(optPage, "Reset Balance Cal", Theme.accent, function()
 resetBalanceCalibration()
-notifyUser("Калибровка сброшена")
+notifyUser("Balance reset")
 end)
-addActionButton(optPage, "Сбросить 267-Guard и лимиты", Theme.accent, function()
+addActionButton(optPage, "Reset 267-Guard", Theme.accent, function()
 State.RiskScore = 0
-State.RiskReason = "сброс"
+State.RiskReason = "reset"
 State.SafeLocked = false
 AllowTouchInterest, AllowPanicTeleport, AllowRemoteFlood = true, true, true
-notifyUser("267-Guard сброшен")
+notifyUser("267-Guard reset")
 end)
-addActionButton(optPage, "Сбросить выученное", Theme.accent, function()
+addActionButton(optPage, "Reset Learned", Theme.accent, function()
 table.clear(RemoteNet.learned)
 table.clear(LearnedCoinNames)
 table.clear(Config.LearnedCoinNames)
 table.clear(LearnedCoins)
 learnedCoinCount = 0
 table.clear(BurstTracker)
-notifyUser("Выученное сброшено")
+notifyUser("Learned reset")
 end)
-addActionButton(optPage, "Сбросить счётчики сессии", Theme.accent, function()
+addActionButton(optPage, "Reset Counters", Theme.accent, function()
 State.Total, State.Rounds, State.Shots, State.GunGrabs = 0, 0, 0, 0
 State.StartedAt = os.clock()
-notifyUser("Счётчики сброшены")
+notifyUser("Counters reset")
 end)
-addActionButton(optPage, "Выгрузить скрипт", Theme.off, triggerCleanup)
-​-- Вкладка 4: Debug
-local debugPage = pages[4]
+addActionButton(optPage, "Unload Script", Theme.off, triggerCleanup)
+​local debugPage = pages[4]
 addToggleRow(debugPage, "Remote Spy", function() return RemoteNet.spyOn end, function(v)
 if v and not RemoteNet.installed then
-notifyUser("Хук недоступен")
+notifyUser("Hook unavailable")
 return
 end
 RemoteNet.spyOn = v
@@ -2675,31 +2677,30 @@ local lines = {}
 for i = from, #LogBuffer do
 lines[#lines + 1] = LogBuffer[i]
 end
-return #lines > 0 and table.concat(lines, "\n") or "лог пуст"
+return #lines > 0 and table.concat(lines, "\n") or "log empty"
 end)
 addInfoCard(debugPage, function()
 local candidates = getBalanceCandidates()
-return "Кандидаты баланса:\n" .. (#candidates > 0 and table.concat(candidates, "\n") or "нет")
+return "Candidates:\n" .. (#candidates > 0 and table.concat(candidates, "\n") or "none")
 end)
-addActionButton(debugPage, "Дамп тулзов и ролей", Theme.accent, function()
+addActionButton(debugPage, "Dump Tools & Roles", Theme.accent, function()
 dumpPlayerTools(true)
-notifyUser("Дамп в лог")
+notifyUser("Dumped")
 end)
-addActionButton(debugPage, "Копировать лог", Theme.accent, function()
+addActionButton(debugPage, "Copy Log", Theme.accent, function()
 if Capabilities.setclipboard then
 Capabilities.setclipboard(table.concat(LogBuffer, "\n"))
-notifyUser("Скопировано")
+notifyUser("Copied")
 else
-notifyUser("setclipboard недоступен")
+notifyUser("setclipboard unavailable")
 end
 end)
-​-- Вкладка 5: Инфо
-addInfoCard(pages[5], function()
-local murdererName = State.Murderer and State.Murderer.Name or "не найден"
-local labelPath = State.BalLabel and getInstancePath(State.BalLabel) or "нет"
+​addInfoCard(pages[5], function()
+local murdererName = State.Murderer and State.Murderer.Name or "none"
+local labelPath = State.BalLabel and getInstancePath(State.BalLabel) or "none"
 local elapsed = math.max(os.clock() - State.StartedAt, 1)
 local perHour = math.floor(State.Total / elapsed * 3600)
-return ("Версия: %s | Executor: %s\nЗона: %s | Убийца: %s\nБаланс: %s | Метка: %s\nЛидерстат: %s | Монет: %d (выуч. %d)\nВыстрелов: %d | Подборов пушки: %d | ~/ч: ~%d")
+return ("Ver: %s | Exec: %s\nZone: %s | Murderer: %s\nBal: %s | Label: %s\nLeader: %s | Coins: %d (learned %d)\nShots: %d | Grabs: %d | ~/h: ~%d")
 :format(VERSION, getExecutorLabel(), State.RoundReason, murdererName,
 formatBalanceText(), labelPath, getLeaderstatCoinText(),
 math.max(coinCount, 0), math.max(learnedCoinCount, 0),
@@ -2760,7 +2761,7 @@ end)
 end
 end
 ​--====================================================================
--- 15. Выгрузка и запуск
+-- 15. Cleanup & Entry
 --====================================================================
 local function cleanupScript()
 if not State.Alive then
@@ -2795,12 +2796,12 @@ if ScreenGuiRoot then
 pcall(function() ScreenGuiRoot:Destroy() end)
 ScreenGuiRoot = nil
 end
-warn(TAG .. " Выгружен")
+warn(TAG .. " Unloaded")
 end
 ​SharedEnv.Synt4xErr0r = { Cleanup = cleanupScript }
 SharedEnv.AeroMM2 = { Cleanup = cleanupScript }
 ​local okUi, errUi = pcall(buildInterface)
 if not okUi then
-logMsg("UI не создан: " .. tostring(errUi))
+logMsg("UI build failed: " .. tostring(errUi))
 end
-logMsg("Загружен Synt4xErr0r v" .. VERSION .. ". AUTO FARM " .. (Config.Enabled and "включён" or "выключен"))
+logMsg("Loaded Synt4xErr0r v" .. VERSION .. ". AUTO FARM " .. (Config.Enabled and "ON" or "OFF"))
