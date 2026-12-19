@@ -1,6 +1,6 @@
 --!nocheck
--- Aero MM2 AutoFarm v5.1 (анти-кик, анти-чит барьер, умный авто-фарм)
-local VERSION = "5.1"
+-- Aero MM2 AutoFarm v5.6 (полный цельный скрипт: база v5.0/v5.5 + 267-Guard + умный Auto Grab Gun + BigGunHitbox + детектор лобби)
+local VERSION = "5.6"
 local TAG = "[Aero]"
 
 local Players = game:GetService("Players")
@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 local Workspace = game:GetService("Workspace")
 local TeleportService = game:GetService("TeleportService")
+local GuiService = game:GetService("GuiService")
 
 ---------------------------------------------------------------------
 -- Возможности исполнителя
@@ -43,7 +44,7 @@ if G.AeroMM2 and G.AeroMM2.Cleanup then
 end
 
 ---------------------------------------------------------------------
--- Конфиг (переживает повторный запуск и queue_on_teleport)
+-- Конфиг (переживает повторный запуск)
 ---------------------------------------------------------------------
 local function cloneTable(t)
 	local c = {}
@@ -54,31 +55,35 @@ local function cloneTable(t)
 end
 
 local DEFAULTS = {
-	Enabled = false,
+	Enabled = false,        -- AUTO FARM
 	FarmCoins = true,
 	Evade = true,
 	EndRound = true,
 	HeroInstant = true,
 	Opportunistic = true,
-	GrabGun = true,
-	AutoLearn = true,
-	UseLearned = true,
-	AntiKick = true,
-	RejoinOnKick = true,
-	AntiCheatGuard = true,
-	ClusterFarm = true,
+	GrabGun = true,         -- Auto Grab Gun
+	BigGunHitbox = true,    -- огромные хитбоксы выпавшего пистолета
+	GunHitboxSize = 48,     -- размер куба хитбокса
+	AutoLearn = true,       -- самообучение
+	UseLearned = true,      -- стрелять выученным ремоутом
+	SafeMode267 = true,     -- адаптивная защита от 267/флагов
+	AntiKick = true,        -- анти-AFK + перехват клиентского Kick
+	RejoinOnKick = true,    -- очередь режойна при 267/кике
+	AntiCheatGuard = true,  -- блокировка AC-ремоутов и сигналов
+	ClusterFarm = true,     -- приоритет плотных кластеров монет
+	MaxRemoteRate = 18,     -- лимит ремоутов/сек до срабатывания guard
 	ESP = true,
 	ESPNames = true,
 	ShowDist = true,
 	Tracers = false,
 	Noclip = true,
-	Speed = 40,
-	Cap = 40,
+	Speed = 40,             -- studs/sec
+	Cap = 40,               -- лимит сумки, если метка баланса не найдена
 	FailLimit = 3,
 	BehindOffset = 4,
 	EvadeDist = 30,
 	PanicDist = 12,
-	BurstSize = 6,
+	BurstSize = 6,          -- сколько одинаковых мелких частей разом = монеты
 	BurstWindow = 6,
 	MenuKey = "RightControl",
 	CoinNames = {},
@@ -99,6 +104,8 @@ end
 ---------------------------------------------------------------------
 local state = {
 	Alive = true,
+	InRound = false,
+	RoundReason = "лобби",
 	Status = "Ожидание",
 	Role = "Innocent",
 	Collected = 0,
@@ -107,6 +114,10 @@ local state = {
 	Shots = 0,
 	BlockedKicks = 0,
 	BlockedAC = 0,
+	RiskScore = 0,
+	RiskReason = "нет",
+	RemoteRate = 0,
+	SafeLocked = false,
 	RejoinQueued = false,
 	BagFlag = false,
 	AimPoint = nil,
@@ -198,72 +209,128 @@ local function removeOldUi()
 end
 
 ---------------------------------------------------------------------
--- Анти-кик и анти-чит барьер (предположение: серверный kick не обойти)
+-- Кольцевые буферы, 267-Guard и безопасный Rejoin
 ---------------------------------------------------------------------
-local function queueRejoin(reason)
-	if not Config.RejoinOnKick or state.RejoinQueued then return end
-	if not Caps.queue_on_teleport then
-		log("queue_on_teleport недоступен: авто-режойн отключён")
-		return
+local function makeRing(cap)
+	return { buf = table.create(cap, 0), head = 0, count = 0, cap = cap }
+end
+
+local function ringPush(r, t)
+	r.head = (r.head % r.cap) + 1
+	r.buf[r.head] = t
+	if r.count < r.cap then r.count += 1 end
+end
+
+local function ringCountWithin(r, now, sec)
+	local n = 0
+	for i = 1, r.count do
+		local idx = ((r.head - i) % r.cap) + 1
+		local t = r.buf[idx]
+		if now - t <= sec then n += 1 else break end
 	end
+	return n
+end
+
+local remoteRing = makeRing(256)
+local touchRing = makeRing(128)
+local lastTouchAt = 0
+local lastMovePos, lastMoveAt = nil, nil
+local allowTouchInterest, allowPanicTp, allowRemoteFlood = true, true, true
+
+local function resetKinematics()
+	lastMovePos, lastMoveAt = nil, nil
+end
+
+local function tripSafeGuard(reason, delta)
+	state.RiskScore = math.min(100, state.RiskScore + delta)
+	state.RiskReason = tostring(reason)
+	if not Config.SafeMode267 then return end
+	if state.RiskScore >= 35 and Config.UseLearned then
+		Config.UseLearned = false
+		log("267-GUARD: отключил UseLearned (" .. reason .. ")")
+	end
+	if state.RiskScore >= 50 and allowTouchInterest then
+		allowTouchInterest = false
+		log("267-GUARD: отключил firetouchinterest (" .. reason .. ")")
+	end
+	if state.RiskScore >= 65 and allowPanicTp then
+		allowPanicTp = false
+		log("267-GUARD: отключил паник-телепорт (" .. reason .. ")")
+	end
+	if state.RiskScore >= 80 and Config.Noclip then
+		Config.Noclip = false
+		log("267-GUARD: отключил Noclip (" .. reason .. ")")
+	end
+	if state.RiskScore >= 90 and Config.Speed > 22 then
+		Config.Speed = 22
+		log("267-GUARD: снизил Speed до 22 (" .. reason .. ")")
+	end
+	if state.RiskScore >= 100 and not state.SafeLocked then
+		state.SafeLocked = true
+		Config.Enabled = false
+		state.Status = "267-GUARD: пауза"
+		log("267-GUARD: критический риск 100, пауза")
+	end
+end
+
+local function safeRejoin(reason)
+	if not Config.RejoinOnKick or state.RejoinQueued then return end
+	if not Caps.queue_on_teleport then return end
 	state.RejoinQueued = true
 	local ok, err = pcall(function()
 		Caps.queue_on_teleport([[
 			local ts = game:GetService("TeleportService")
 			local lp = game:GetService("Players").LocalPlayer
-			task.wait(2)
+			task.wait(3)
 			pcall(function() ts:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end)
 		]])
 	end)
-	if ok then
-		log("Очередь режойна поставлена (" .. tostring(reason) .. ")")
-	else
+	if not ok then
 		state.RejoinQueued = false
-		log("Ошибка queue_on_teleport: " .. tostring(err))
+		log("queue_on_teleport: " .. tostring(err))
+	else
+		log("Режойн в очереди (" .. tostring(reason) .. ")")
 	end
 end
 
-local function setupAntiIdle()
-	pcall(function()
-		local vu = game:GetService("VirtualUser")
-		track(lp.Idled:Connect(function()
-			if not Config.AntiKick then return end
-			pcall(function()
-				vu:CaptureController()
-				vu:ClickButton2(Vector2.new())
-			end)
-		end))
-	end)
+track(GuiService.ErrorMessageChanged:Connect(function(msg)
+	if typeof(msg) == "string" and (string.find(msg, "267", 1, true) or string.find(string.lower(msg), "kick", 1, true)) then
+		log("ДЕТЕКТ 267/KICK: " .. msg)
+		safeRejoin("error_267")
+	end
+end))
 
-	if Caps.getconnections then
+pcall(function()
+	local vu = game:GetService("VirtualUser")
+	track(lp.Idled:Connect(function()
+		if not Config.AntiKick then return end
 		pcall(function()
-			for _, conn in ipairs(Caps.getconnections(lp.Idled)) do
-				if conn.Disable then conn:Disable() end
-			end
+			vu:CaptureController()
+			vu:ClickButton2(Vector2.new())
 		end)
-	end
+	end))
+end)
+if Caps.getconnections then
+	pcall(function()
+		for _, conn in ipairs(Caps.getconnections(lp.Idled)) do
+			if conn.Disable then conn:Disable() end
+		end
+	end)
 end
-setupAntiIdle()
 
 local function neutralizeAntiCheatSignals()
 	if not Config.AntiCheatGuard or not Caps.getconnections then return end
-	local ok, err = pcall(function()
+	pcall(function()
 		local ScriptContext = game:GetService("ScriptContext")
 		for _, evName in ipairs({ "Error", "ErrorDetailed" }) do
 			local sig = ScriptContext[evName]
 			if sig then
 				for _, conn in ipairs(Caps.getconnections(sig)) do
-					if conn.Disable then
-						conn:Disable()
-						state.BlockedAC += 1
-					end
+					if conn.Disable then conn:Disable(); state.BlockedAC += 1 end
 				end
 			end
 		end
 	end)
-	if not ok then
-		log("ScriptContext guard: " .. tostring(err))
-	end
 end
 neutralizeAntiCheatSignals()
 
@@ -366,7 +433,7 @@ local function insideCharacterOrTool(inst)
 end
 
 ---------------------------------------------------------------------
--- Общие таблицы раунда
+-- Общие таблицы раунда + умный детектор лобби/раунда
 ---------------------------------------------------------------------
 local roles = {}
 local killVotes = {}
@@ -377,12 +444,10 @@ local failStreak = 0
 local emptySince = nil
 local lastCollectAt = 0
 
----------------------------------------------------------------------
--- Монеты и выпавшая пушка (кэш по событиям + автообучение)
----------------------------------------------------------------------
 local coins, coinCount = {}, 0
 local learnedCoins, learnedCount = {}, 0
 local gunDrops = {}
+local hitboxBackup = {}
 local learnedCoinNames = {}
 local burst = setmetatable({}, { __mode = "k" })
 
@@ -390,6 +455,87 @@ for _, n in ipairs(Config.LearnedCoinNames) do
 	learnedCoinNames[n] = true
 end
 
+local function restoreGunHitboxes()
+	for part, b in pairs(hitboxBackup) do
+		pcall(function()
+			if part and part.Parent then
+				part.Size = b.Size
+				part.Transparency = b.Transparency
+				part.CanCollide = b.CanCollide
+				part.Massless = b.Massless
+			end
+		end)
+		hitboxBackup[part] = nil
+	end
+end
+onCleanup(restoreGunHitboxes)
+
+local function isRealGunDropPart(part)
+	if not part or not part.Parent or not part:IsA("BasePart") then return false end
+	if insideCharacterOrTool(part) then return false end
+	local n = string.lower(part.Name)
+	local parent = part.Parent
+	local pn = parent and string.lower(parent.Name) or ""
+	if string.find(n, "gundrop", 1, true) or string.find(pn, "gundrop", 1, true) then return true end
+	if parent and parent:IsA("Tool") and toolKind(parent) == "gun" and parent.Parent == Workspace then return true end
+	if (n == "handle" or matchWords(n, Config.GunWords)) and parent and parent:IsA("Model") and matchWords(pn, Config.GunWords) then return true end
+	return false
+end
+
+local function applyGunHitbox(part)
+	if not Config.BigGunHitbox or not state.InRound then return end
+	if not isRealGunDropPart(part) then return end
+	if not hitboxBackup[part] then
+		hitboxBackup[part] = {
+			Size = part.Size,
+			Transparency = part.Transparency,
+			CanCollide = part.CanCollide,
+			Massless = part.Massless,
+		}
+	end
+	local s = math.clamp(Config.GunHitboxSize, 8, 120)
+	pcall(function()
+		part.Size = Vector3.new(s, s, s)
+		part.Transparency = math.max(part.Transparency, 0.75)
+		part.CanCollide = false
+		part.Massless = true
+	end)
+end
+
+local function detectRoundState()
+	local aliveCount, hasKnife, hasGun = 0, false, false
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if livingChar(plr) then
+			aliveCount += 1
+			if findTool(plr, "knife") then hasKnife = true end
+			if findTool(plr, "gun") then hasGun = true end
+		end
+	end
+	local hasDrop = false
+	for part in pairs(gunDrops) do
+		if isRealGunDropPart(part) then hasDrop = true; break end
+	end
+	local myAlive = livingChar(lp) ~= nil
+	local inRound = myAlive and aliveCount >= 2 and (hasKnife or hasGun or hasDrop or coinCount > 0 or learnedCount > 0)
+	state.InRound = inRound
+	if not myAlive then
+		state.RoundReason = "мертв/лобби"
+	elseif aliveCount < 2 then
+		state.RoundReason = "мало игроков"
+	elseif not inRound then
+		state.RoundReason = "лобби/ожидание"
+	else
+		state.RoundReason = "раунд"
+	end
+	if not inRound then
+		restoreGunHitboxes()
+	end
+	return inRound
+end
+
+---------------------------------------------------------------------
+-- Монеты и выпавшая пушка (кэш по событиям + автообучение)
+---------------------------------------------------------------------
 local BAD_NAMES = {
 	part = true, meshpart = true, union = true, wedge = true, handle = true, baseplate = true,
 	spawnlocation = true, spawn = true, wall = true, floor = true, glass = true, light = true,
@@ -413,10 +559,12 @@ local function addLearnedCoin(part)
 end
 
 local function addGunDrop(part, why)
+	if not isRealGunDropPart(part) then return end
 	if not gunDrops[part] then
 		gunDrops[part] = os.clock()
 		log("Пушка на земле (" .. why .. "): " .. part:GetFullName())
 	end
+	applyGunHitbox(part)
 end
 
 local function learnBurst(inst, n)
@@ -491,14 +639,22 @@ end
 local function forgetInstance(inst)
 	if coins[inst] then
 		coins[inst] = nil
-		coinCount -= 1
+		coinCount = math.max(0, coinCount - 1)
 	end
 	if learnedCoins[inst] then
 		learnedCoins[inst] = nil
-		learnedCount -= 1
+		learnedCount = math.max(0, learnedCount - 1)
 	end
 	gunDrops[inst] = nil
+	hitboxBackup[inst] = nil
 	blacklist[inst] = nil
+end
+
+local function recountCoins()
+	local cN, lN = 0, 0
+	for k in pairs(coins) do if k.Parent then cN += 1 else coins[k] = nil end end
+	for k in pairs(learnedCoins) do if k.Parent then lN += 1 else learnedCoins[k] = nil end end
+	coinCount, learnedCount = cN, lN
 end
 
 local function coinSet()
@@ -534,8 +690,8 @@ task.spawn(function()
 					coinCount += 1
 				elseif learnedCoinNames[nm] and not learnedCoins[d] and not insideCharacterOrTool(d) then
 					addLearnedCoin(d)
-				elseif string.find(nm, "gundrop", 1, true) then
-					addGunDrop(d, "имя GunDrop")
+				elseif isRealGunDropPart(d) then
+					addGunDrop(d, "скан")
 				end
 			end
 			n += 1
@@ -732,7 +888,7 @@ local function isBagFull()
 end
 
 ---------------------------------------------------------------------
--- Хук ремоутов: анти-кик, анти-чит, автообучение + Remote Spy
+-- Хук ремоутов: автообучение + Remote Spy + анти-чит фильтр
 ---------------------------------------------------------------------
 local Net = { learned = {}, learnUntil = 0, installed = false, spyOn = false, queue = {}, counts = {} }
 local HINTS = { "shoot", "stab", "slash", "fire", "attack", "throw", "gun", "knife", "hit", "kill", "damage" }
@@ -764,7 +920,7 @@ local function remoteScore(remote)
 	end
 	local score = 1
 	for _, h in ipairs(HINTS) do
-		if string.find(n, h, 1, true) then score = 2 break end
+		if string.find(n, h, 1, true) then score = 2; break end
 	end
 	local tool = state.EquippedTool
 	if tool and remote:IsDescendantOf(tool) then score = 3 end
@@ -815,20 +971,18 @@ local function installHook()
 			if state.Alive and not mine and typeof(self) == "Instance" then
 				if Config.AntiKick and self == lp and (method == "Kick" or method == "kick") then
 					state.BlockedKicks += 1
-					task.defer(log, "Блок клиентского Kick: " .. tostring((...)))
-					task.defer(queueRejoin, "client_kick")
+					task.defer(safeRejoin, "client_kick")
 					return nil
 				end
 				if Config.AntiCheatGuard and self == TeleportService and (method == "Teleport" or method == "TeleportToPlaceInstance") then
 					state.BlockedAC += 1
-					task.defer(log, "Блок авто-телепорта AC: " .. method)
 					return nil
 				end
-				local cn = self.ClassName
 				if method == "FireServer" or method == "InvokeServer" then
+					ringPush(remoteRing, os.clock())
+					local cn = self.ClassName
 					if Config.AntiCheatGuard and (cn == "RemoteEvent" or cn == "RemoteFunction") and isAcRemote(self) then
 						state.BlockedAC += 1
-						task.defer(log, "Блок AC ремоута: " .. instPath(self))
 						return nil
 					end
 					if cn == "RemoteEvent" or cn == "RemoteFunction" then
@@ -844,7 +998,7 @@ local function installHook()
 		return false
 	end
 	Net.installed = true
-	log("Хук __namecall установлен (анти-кик, анти-чит, автообучение)")
+	log("Хук ремоутов установлен (обучение + 267/AC фильтр)")
 	return true
 end
 
@@ -886,6 +1040,7 @@ local function buildArgs(tpl, targetPlr, targetChar, targetRoot, aimPos)
 end
 
 local function fireLearned(kind, targetPlr, targetChar, targetRoot, aimPos)
+	if not allowRemoteFlood then return false end
 	local L = Net.learned[kind]
 	if not L or not L.remote.Parent then return false end
 	local args = buildArgs(L.tpl, targetPlr, targetChar, targetRoot, aimPos)
@@ -928,7 +1083,6 @@ end)
 ---------------------------------------------------------------------
 -- Роли
 ---------------------------------------------------------------------
-local roles = roles
 local function computeRoles()
 	local newRoles = {}
 	local murderer
@@ -1065,6 +1219,8 @@ local function dumpTools(force)
 end
 
 local function resetRound()
+	resetKinematics()
+	restoreGunHitboxes()
 	state.Collected = 0
 	state.BagFlag = false
 	failStreak = 0
@@ -1081,7 +1237,7 @@ track(lp.CharacterAdded:Connect(resetRound))
 ---------------------------------------------------------------------
 local noclipParts, noclipChar, noclipAt = {}, nil, 0
 track(RunService.Stepped:Connect(function()
-	if not Config.Enabled or not Config.Noclip then return end
+	if not Config.Enabled or not Config.Noclip or not state.InRound then return end
 	local char = lp.Character
 	if not char then return end
 	local now = os.clock()
@@ -1115,7 +1271,7 @@ local vimWarned = false
 local function useTool(tool)
 	Net.learnUntil = os.clock() + 0.7
 	pcall(function() tool:Activate() end)
-	if VIM then
+	if VIM and allowRemoteFlood then
 		local ok = pcall(function()
 			local c = Workspace.CurrentCamera.ViewportSize / 2
 			VIM:SendMouseButtonEvent(c.X, c.Y, 0, true, game, 0)
@@ -1129,14 +1285,18 @@ local function useTool(tool)
 end
 
 ---------------------------------------------------------------------
--- Движение и умный сбор (кластеры + штраф за угрозу)
+-- Движение и сбор
 ---------------------------------------------------------------------
 local touchErrLogged = false
 local function touchPart(root, part)
-	if not Caps.firetouchinterest then return end
+	if not Caps.firetouchinterest or not allowTouchInterest then return end
+	local now = os.clock()
+	if now - lastTouchAt < 0.08 then return end
+	lastTouchAt = now
+	ringPush(touchRing, now)
 	local ok, err = pcall(function()
 		Caps.firetouchinterest(root, part, 0)
-		task.wait()
+		task.wait(0.03)
 		Caps.firetouchinterest(root, part, 1)
 	end)
 	if not ok and not touchErrLogged then
@@ -1156,8 +1316,16 @@ local function moveTo(root, targetPos, target, maxTime, boost, abort)
 		local delta = targetPos - root.Position
 		local d = delta.Magnitude
 		if d <= 1.5 then return true, "reached" end
-		local stepLen = math.min(Config.Speed * boost * dt, d)
-		root.CFrame = CFrame.new(root.Position + delta.Unit * stepLen) * rot
+		local capSpd = Config.SafeMode267 and 48 or 160
+		local stepLen = math.min(math.min(Config.Speed, capSpd) * math.min(boost, 1.35) * dt, d)
+		local nextPos = root.Position + delta.Unit * stepLen
+		local now = os.clock()
+		if lastMovePos and lastMoveAt and (now - lastMoveAt) > 0.02 then
+			local v = (nextPos - lastMovePos).Magnitude / (now - lastMoveAt)
+			if v > 120 and Config.SafeMode267 then tripSafeGuard("speed_spike_" .. math.floor(v), 15) end
+		end
+		lastMovePos, lastMoveAt = nextPos, now
+		root.CFrame = CFrame.new(nextPos) * rot
 		root.AssemblyLinearVelocity = Vector3.zero
 		root.AssemblyAngularVelocity = Vector3.zero
 	end
@@ -1189,31 +1357,17 @@ local function pickCoin(rootPos, mRoot)
 		end
 	end
 	if #candidates == 0 then return nil end
-	if not Config.ClusterFarm then
-		table.sort(candidates, function(a, b) return a.dist < b.dist end)
-		return candidates[1].part
-	end
-
-	local best, bestScore = nil, -math.huge
-	local limit = math.min(#candidates, 36)
 	table.sort(candidates, function(a, b) return a.dist < b.dist end)
+	if not Config.ClusterFarm then return candidates[1].part end
+	local best, bestScore, limit = nil, -math.huge, math.min(#candidates, 36)
 	for i = 1, limit do
-		local c = candidates[i]
-		local neighbors = 0
+		local c, neighbors = candidates[i], 0
 		for j = 1, limit do
-			if i ~= j and (candidates[j].pos - c.pos).Magnitude < 16 then
-				neighbors += 1
-			end
+			if i ~= j and (candidates[j].pos - c.pos).Magnitude < 16 then neighbors += 1 end
 		end
-		local murderBonus = 0
-		if mRoot then
-			local md = (c.pos - mRoot.Position).Magnitude
-			murderBonus = math.clamp((md - Config.EvadeDist) * 0.4, 0, 25)
-		end
-		local score = neighbors * 14 + murderBonus - c.dist * 0.85
-		if score > bestScore then
-			best, bestScore = c.part, score
-		end
+		local bonus = mRoot and math.clamp(((c.pos - mRoot.Position).Magnitude - Config.EvadeDist) * 0.4, 0, 25) or 0
+		local score = neighbors * 14 + bonus - c.dist * 0.85
+		if score > bestScore then best, bestScore = c.part, score end
 	end
 	return best
 end
@@ -1303,19 +1457,21 @@ end
 local function evade(root, mRoot)
 	local pos, coin = fleeTarget(root, mRoot)
 	local dist = (root.Position - mRoot.Position).Magnitude
-	if dist < Config.PanicDist and os.clock() - lastFlee > 1 then
+	if dist < Config.PanicDist and allowPanicTp and os.clock() - lastFlee > 1.2 then
 		lastFlee = os.clock()
+		tripSafeGuard("panic_tp", 15)
+		resetKinematics()
 		root.CFrame = CFrame.new(pos)
 		root.AssemblyLinearVelocity = Vector3.zero
 		if coin then finishCoin(root, coin, pos) end
 		return
 	end
-	local reached = moveTo(root, pos, coin, 0.5, 1.4, nil)
+	local reached = moveTo(root, pos, coin, 0.5, 1.35, nil)
 	if reached and coin then finishCoin(root, coin, pos) end
 end
 
 ---------------------------------------------------------------------
--- Бой и пушка
+-- Бой и умный Auto Grab Gun
 ---------------------------------------------------------------------
 local lastShot = 0
 local function attack(root, hum, tool, kind, targetPlr, targetChar, targetRoot)
@@ -1325,13 +1481,14 @@ local function attack(root, hum, tool, kind, targetPlr, targetChar, targetRoot)
 	end
 	state.Equipped = kind
 	state.EquippedTool = tool
+	resetKinematics()
 	root.CFrame = targetRoot.CFrame * CFrame.new(0, 0, Config.BehindOffset)
 	root.AssemblyLinearVelocity = Vector3.zero
 	local lead = (kind == "gun") and (targetRoot.AssemblyLinearVelocity * 0.08) or Vector3.zero
 	local aimPos = targetRoot.Position + lead
 	state.AimPoint = aimPos
 	task.wait(0.06)
-	if os.clock() - lastShot > 0.12 then
+	if os.clock() - lastShot > 0.18 then
 		lastShot = os.clock()
 		state.Shots += 1
 		local used = false
@@ -1357,12 +1514,14 @@ local function nearestTarget(fromPos)
 end
 
 local function grabGun(root)
-	local best, bestDist
-	local now = os.clock()
-	for part, addedAt in pairs(gunDrops) do
-		if not part.Parent or now - addedAt > 35 then
+	if not state.InRound then return false end
+	local best, bestDist, now = nil, nil, os.clock()
+	for part, t in pairs(gunDrops) do
+		if not isRealGunDropPart(part) or (typeof(t) == "number" and now - t > 35) then
 			gunDrops[part] = nil
+			hitboxBackup[part] = nil
 		else
+			applyGunHitbox(part)
 			local d = (part.Position - root.Position).Magnitude
 			if not bestDist or d < bestDist then best, bestDist = part, d end
 		end
@@ -1371,16 +1530,17 @@ local function grabGun(root)
 	local _, _, mRoot = murdererInfo()
 	if mRoot and (mRoot.Position - best.Position).Magnitude < 15 then return false end
 	state.Status = "Беру выпавшую пушку"
-	moveTo(root, best.Position, best, 4, 2, nil)
-	if best.Parent then
+	touchPart(root, best)
+	moveTo(root, best.Position, best, 3.5, 1.35, function() return not state.InRound or not isRealGunDropPart(best) end)
+	if isRealGunDropPart(best) then
 		touchPart(root, best)
-		if Caps.fireproximityprompt then
+		if Caps.fireproximityprompt and allowTouchInterest then
 			local pp = best:FindFirstChildOfClass("ProximityPrompt")
 				or (best.Parent and best.Parent:FindFirstChildOfClass("ProximityPrompt"))
 			if pp then pcall(Caps.fireproximityprompt, pp) end
 		end
 	end
-	task.wait(0.15)
+	task.wait(0.12)
 	return true
 end
 
@@ -1531,6 +1691,7 @@ end
 
 local function scan()
 	computeRoles()
+	detectRoundState()
 	updateEquipped()
 	local seen = {}
 	if Config.Enabled and Config.ESP then
@@ -1560,7 +1721,7 @@ task.spawn(function()
 end)
 
 ---------------------------------------------------------------------
--- Основной цикл AUTO FARM
+-- Основной цикл AUTO FARM + телеметрия 267
 ---------------------------------------------------------------------
 local function engage(root, hum, gun, label)
 	local mPlr, mChar, mRoot = murdererInfo()
@@ -1576,6 +1737,12 @@ local function step()
 	local root, _, hum = getRoot()
 	if not root then
 		state.Status = "Нет персонажа"
+		task.wait(0.5)
+		return
+	end
+
+	if not detectRoundState() then
+		state.Status = "Лобби (" .. state.RoundReason .. ")"
 		task.wait(0.5)
 		return
 	end
@@ -1605,7 +1772,7 @@ local function step()
 		end
 	end
 
-	if Config.GrabGun and role == "Innocent" and next(gunDrops) ~= nil then
+	if Config.GrabGun and role ~= "Murderer" and next(gunDrops) ~= nil then
 		if grabGun(root) then return end
 	end
 
@@ -1685,9 +1852,30 @@ local function step()
 end
 
 task.spawn(function()
+	local ticks = 0
+	while state.Alive do
+		local now = os.clock()
+		local rRate = ringCountWithin(remoteRing, now, 1)
+		local tRate = ringCountWithin(touchRing, now, 1)
+		state.RemoteRate = rRate
+		allowRemoteFlood = rRate < Config.MaxRemoteRate
+		if Config.SafeMode267 then
+			if rRate > Config.MaxRemoteRate then tripSafeGuard("remote_flood_" .. rRate .. "/s", 25)
+			elseif tRate > 12 then tripSafeGuard("touch_spam_" .. tRate .. "/s", 20)
+			elseif state.RiskScore > 0 and rRate <= math.max(4, math.floor(Config.MaxRemoteRate * 0.4)) then
+				state.RiskScore = math.max(0, state.RiskScore - 5)
+			end
+		end
+		ticks += 1
+		if ticks % 20 == 0 then pcall(recountCoins) end
+		task.wait(0.5)
+	end
+end)
+
+task.spawn(function()
 	while state.Alive do
 		if not Config.Enabled then
-			state.Status = "Выключено"
+			state.Status = state.SafeLocked and "267-GUARD: пауза" or "Выключено"
 			state.AimPoint = nil
 			task.wait(0.3)
 		else
@@ -1701,7 +1889,7 @@ task.spawn(function()
 end)
 
 ---------------------------------------------------------------------
--- Меню
+-- Меню (все 5 вкладок + 267/Safe Rejoin + Auto Grab Gun/Hitbox)
 ---------------------------------------------------------------------
 local C = {
 	bg = Color3.fromRGB(20, 20, 27),
@@ -1715,10 +1903,7 @@ local C = {
 }
 local WIN_W, WIN_H, HEAD_H = 370, 360, 42
 
-local refreshers = {}
-local pageIndex = {}
-local pageOrders = {}
-local uiTab = 1
+local refreshers, pageIndex, pageOrders, uiTab = {}, {}, {}, 1
 
 local function make(class, props, parent)
 	local inst = Instance.new(class)
@@ -1726,93 +1911,42 @@ local function make(class, props, parent)
 	if parent then inst.Parent = parent end
 	return inst
 end
-
-local function corner(inst, r)
-	make("UICorner", { CornerRadius = UDim.new(0, r or 8) }, inst)
-end
-
-local function nextOrder(page)
-	pageOrders[page] = (pageOrders[page] or 0) + 1
-	return pageOrders[page]
-end
-
-local function addRefresher(page, fn)
-	refreshers[#refreshers + 1] = { fn = fn, tab = pageIndex[page] }
-end
+local function corner(inst, r) make("UICorner", { CornerRadius = UDim.new(0, r or 8) }, inst) end
+local function nextOrder(page) pageOrders[page] = (pageOrders[page] or 0) + 1; return pageOrders[page] end
+local function addRefresher(page, fn) refreshers[#refreshers + 1] = { fn = fn, tab = pageIndex[page] } end
 
 local function addToggle(page, text, getter, setter)
-	local row = make("TextButton", {
-		Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = C.panel, BorderSizePixel = 0,
-		Text = "", AutoButtonColor = true, LayoutOrder = nextOrder(page),
-	}, page)
+	local row = make("TextButton", { Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = C.panel, BorderSizePixel = 0, Text = "", AutoButtonColor = true, LayoutOrder = nextOrder(page) }, page)
 	corner(row)
-	make("TextLabel", {
-		Size = UDim2.new(1, -90, 1, 0), Position = UDim2.fromOffset(12, 0),
-		BackgroundTransparency = 1, Text = text, TextColor3 = C.text, TextWrapped = true,
-		Font = Enum.Font.GothamMedium, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
-	}, row)
-	local pill = make("TextLabel", {
-		Size = UDim2.fromOffset(64, 28), Position = UDim2.new(1, -74, 0.5, -14),
-		BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 13,
-		TextColor3 = Color3.new(1, 1, 1), Text = "",
-	}, row)
+	make("TextLabel", { Size = UDim2.new(1, -90, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1, Text = text, TextColor3 = C.text, TextWrapped = true, Font = Enum.Font.GothamMedium, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left }, row)
+	local pill = make("TextLabel", { Size = UDim2.fromOffset(64, 28), Position = UDim2.new(1, -74, 0.5, -14), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), Text = "" }, row)
 	corner(pill, 14)
 	local function refresh()
 		local on = getter()
 		pill.Text = on and "ВКЛ" or "ВЫКЛ"
 		pill.BackgroundColor3 = on and C.on or C.off
 	end
-	track(row.Activated:Connect(function()
-		pcall(setter, not getter())
-		refresh()
-	end))
-	addRefresher(page, refresh)
-	refresh()
+	track(row.Activated:Connect(function() pcall(setter, not getter()); refresh() end))
+	addRefresher(page, refresh); refresh()
 end
 
 local function addStepper(page, text, getter, setter, stepSize, minV, maxV)
-	local row = make("Frame", {
-		Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = C.panel, BorderSizePixel = 0,
-		LayoutOrder = nextOrder(page),
-	}, page)
+	local row = make("Frame", { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = C.panel, BorderSizePixel = 0, LayoutOrder = nextOrder(page) }, page)
 	corner(row)
-	local lbl = make("TextLabel", {
-		Size = UDim2.new(1, -112, 1, 0), Position = UDim2.fromOffset(12, 0),
-		BackgroundTransparency = 1, TextColor3 = C.text, Font = Enum.Font.GothamMedium,
-		TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, Text = "",
-	}, row)
+	local lbl = make("TextLabel", { Size = UDim2.new(1, -112, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1, TextColor3 = C.text, Font = Enum.Font.GothamMedium, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, Text = "" }, row)
 	local function btn(x, label)
-		local b = make("TextButton", {
-			Size = UDim2.fromOffset(40, 40), Position = UDim2.new(1, x, 0.5, -20),
-			BackgroundColor3 = C.accent, BorderSizePixel = 0, Text = label,
-			TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 20,
-		}, row)
-		corner(b)
-		return b
+		local b = make("TextButton", { Size = UDim2.fromOffset(40, 40), Position = UDim2.new(1, x, 0.5, -20), BackgroundColor3 = C.accent, BorderSizePixel = 0, Text = label, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 20 }, row)
+		corner(b); return b
 	end
-	local minus = btn(-94, "-")
-	local plus = btn(-48, "+")
-	local function refresh()
-		lbl.Text = text .. ": " .. tostring(getter())
-	end
-	track(minus.Activated:Connect(function()
-		setter(math.max(minV, getter() - stepSize))
-		refresh()
-	end))
-	track(plus.Activated:Connect(function()
-		setter(math.min(maxV, getter() + stepSize))
-		refresh()
-	end))
-	addRefresher(page, refresh)
-	refresh()
+	local minus, plus = btn(-94, "-"), btn(-48, "+")
+	local function refresh() lbl.Text = text .. ": " .. tostring(getter()) end
+	track(minus.Activated:Connect(function() setter(math.max(minV, getter() - stepSize)); refresh() end))
+	track(plus.Activated:Connect(function() setter(math.min(maxV, getter() + stepSize)); refresh() end))
+	addRefresher(page, refresh); refresh()
 end
 
 local function addButton(page, text, color, callback)
-	local b = make("TextButton", {
-		Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = color, BorderSizePixel = 0,
-		Text = text, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold,
-		TextSize = 14, LayoutOrder = nextOrder(page),
-	}, page)
+	local b = make("TextButton", { Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = color, BorderSizePixel = 0, Text = text, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 14, LayoutOrder = nextOrder(page) }, page)
 	corner(b)
 	track(b.Activated:Connect(function()
 		local ok, err = pcall(callback)
@@ -1822,39 +1956,19 @@ local function addButton(page, text, color, callback)
 end
 
 local function addInput(page, placeholder, onSubmit)
-	local box = make("TextBox", {
-		Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = C.panel, BorderSizePixel = 0,
-		PlaceholderText = placeholder, PlaceholderColor3 = C.sub, Text = "",
-		TextColor3 = C.text, Font = Enum.Font.Gotham, TextSize = 13,
-		ClearTextOnFocus = false, LayoutOrder = nextOrder(page),
-	}, page)
+	local box = make("TextBox", { Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = C.panel, BorderSizePixel = 0, PlaceholderText = placeholder, PlaceholderColor3 = C.sub, Text = "", TextColor3 = C.text, Font = Enum.Font.Gotham, TextSize = 13, ClearTextOnFocus = false, LayoutOrder = nextOrder(page) }, page)
 	corner(box)
 	track(box.FocusLost:Connect(function()
-		local t = box.Text
-		t = t:gsub("^%s+", "")
-		t = t:gsub("%s+$", "")
-		t = string.lower(t)
+		local t = string.lower((box.Text:gsub("^%s+", ""):gsub("%s+$", "")))
 		box.Text = ""
-		if t ~= "" then
-			local ok, err = pcall(onSubmit, t)
-			if not ok then log("Ввод: " .. tostring(err)) end
-		end
+		if t ~= "" then local ok, err = pcall(onSubmit, t); if not ok then log("Ввод: " .. tostring(err)) end end
 	end))
 end
 
 local function addInfo(page, getText)
-	local lbl = make("TextLabel", {
-		Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = C.panel, BorderSizePixel = 0, TextColor3 = C.sub,
-		Font = Enum.Font.Gotham, TextSize = 13, TextWrapped = true,
-		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-		Text = "", LayoutOrder = nextOrder(page),
-	}, page)
+	local lbl = make("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.panel, BorderSizePixel = 0, TextColor3 = C.sub, Font = Enum.Font.Gotham, TextSize = 13, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "", LayoutOrder = nextOrder(page) }, page)
 	corner(lbl)
-	make("UIPadding", {
-		PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
-		PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8),
-	}, lbl)
+	make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }, lbl)
 	addRefresher(page, function() lbl.Text = getText() end)
 end
 
@@ -1865,14 +1979,8 @@ local function executorName()
 	end
 	return "неизвестно"
 end
-
 local function yn(v) return v and "есть" or "нет" end
-
-local function countTable(t)
-	local n = 0
-	for _ in pairs(t) do n += 1 end
-	return n
-end
+local function countTable(t) local n = 0; for _ in pairs(t) do n += 1 end; return n end
 
 local function learnedText()
 	local lines = {}
@@ -1884,146 +1992,78 @@ local function learnedText()
 	local names = #Config.LearnedCoinNames > 0 and table.concat(Config.LearnedCoinNames, ", ") or "нет"
 	lines[#lines + 1] = "Выученные имена монет: " .. names
 	lines[#lines + 1] = "Пушек на земле: " .. countTable(gunDrops)
+	lines[#lines + 1] = "Зона: " .. state.RoundReason .. (state.InRound and " (активна)" or " (тишина)")
 	return table.concat(lines, "\n")
 end
 
 local function buildUi()
 	removeOldUi()
+	espFolder = Instance.new("Folder"); espFolder.Name = "AeroMM2ESP"; mount(espFolder)
+	gui = make("ScreenGui", { Name = "AeroMM2UI", ResetOnSpawn = false, DisplayOrder = 999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }); mount(gui)
+	local frame = make("Frame", { Size = UDim2.fromOffset(WIN_W, WIN_H), Position = UDim2.fromOffset(24, 24), BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true }, gui)
+	corner(frame, 10); make("UIStroke", { Color = C.accent, Thickness = 1.5, Transparency = 0.4 }, frame)
+	local header = make("TextLabel", { Size = UDim2.fromOffset(WIN_W - 84, HEAD_H), BackgroundColor3 = C.header, BorderSizePixel = 0, Text = "  Aero MM2 AutoFarm v" .. VERSION, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBold, TextSize = 15, Active = true }, frame)
+	local minBtn = make("TextButton", { Size = UDim2.fromOffset(42, HEAD_H), Position = UDim2.fromOffset(WIN_W - 84, 0), BackgroundColor3 = C.header, BorderSizePixel = 0, Text = "-", TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 20 }, frame)
+	local closeBtn = make("TextButton", { Size = UDim2.fromOffset(42, HEAD_H), Position = UDim2.fromOffset(WIN_W - 42, 0), BackgroundColor3 = Color3.fromRGB(150, 40, 40), BorderSizePixel = 0, Text = "X", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 16 }, frame)
+	local body = make("Frame", { Size = UDim2.new(1, 0, 1, -HEAD_H), Position = UDim2.fromOffset(0, HEAD_H), BackgroundTransparency = 1 }, frame)
 
-	espFolder = Instance.new("Folder")
-	espFolder.Name = "AeroMM2ESP"
-	mount(espFolder)
-
-	gui = make("ScreenGui", {
-		Name = "AeroMM2UI", ResetOnSpawn = false, DisplayOrder = 999,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	})
-	mount(gui)
-
-	local frame = make("Frame", {
-		Size = UDim2.fromOffset(WIN_W, WIN_H), Position = UDim2.fromOffset(24, 24),
-		BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true,
-	}, gui)
-	corner(frame, 10)
-	make("UIStroke", { Color = C.accent, Thickness = 1.5, Transparency = 0.4 }, frame)
-
-	local header = make("TextLabel", {
-		Size = UDim2.fromOffset(WIN_W - 84, HEAD_H), BackgroundColor3 = C.header,
-		BorderSizePixel = 0, Text = "  Aero MM2 AutoFarm v" .. VERSION, TextColor3 = C.text,
-		TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBold,
-		TextSize = 15, Active = true,
-	}, frame)
-
-	local minBtn = make("TextButton", {
-		Size = UDim2.fromOffset(42, HEAD_H), Position = UDim2.fromOffset(WIN_W - 84, 0),
-		BackgroundColor3 = C.header, BorderSizePixel = 0, Text = "-",
-		TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 20,
-	}, frame)
-	local closeBtn = make("TextButton", {
-		Size = UDim2.fromOffset(42, HEAD_H), Position = UDim2.fromOffset(WIN_W - 42, 0),
-		BackgroundColor3 = Color3.fromRGB(150, 40, 40), BorderSizePixel = 0, Text = "X",
-		TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 16,
-	}, frame)
-
-	local body = make("Frame", {
-		Size = UDim2.new(1, 0, 1, -HEAD_H), Position = UDim2.fromOffset(0, HEAD_H),
-		BackgroundTransparency = 1,
-	}, frame)
-
-	local toast = make("TextLabel", {
-		Size = UDim2.fromOffset(WIN_W - 24, 30), Position = UDim2.fromOffset(12, WIN_H - 40),
-		BackgroundColor3 = C.accent, BorderSizePixel = 0, TextColor3 = Color3.new(1, 1, 1),
-		Font = Enum.Font.GothamMedium, TextSize = 13, Text = "", Visible = false, ZIndex = 10,
-	}, frame)
+	local toast = make("TextLabel", { Size = UDim2.fromOffset(WIN_W - 24, 30), Position = UDim2.fromOffset(12, WIN_H - 40), BackgroundColor3 = C.accent, BorderSizePixel = 0, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamMedium, TextSize = 13, Text = "", Visible = false, ZIndex = 10 }, frame)
 	corner(toast, 6)
 	local toastGen = 0
 	notify = function(text)
-		toastGen += 1
-		local gen = toastGen
-		pcall(function()
-			toast.Text = tostring(text)
-			toast.Visible = true
-		end)
-		task.delay(2.5, function()
-			if toastGen == gen then pcall(function() toast.Visible = false end) end
-		end)
+		toastGen += 1; local gen = toastGen
+		pcall(function() toast.Text = tostring(text); toast.Visible = true end)
+		task.delay(2.5, function() if toastGen == gen then pcall(function() toast.Visible = false end) end end)
 	end
 
 	local tabNames = { "Фарм", "ESP", "Опции", "Debug", "Инфо" }
 	local pages, tabButtons = {}, {}
-
 	local function newPage(i)
-		local sf = make("ScrollingFrame", {
-			Size = UDim2.new(1, -16, 1, -52), Position = UDim2.fromOffset(8, 48),
-			BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4,
-			CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-			Visible = false,
-		}, body)
+		local sf = make("ScrollingFrame", { Size = UDim2.new(1, -16, 1, -52), Position = UDim2.fromOffset(8, 48), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false }, body)
 		make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, sf)
 		make("UIPadding", { PaddingRight = UDim.new(0, 6) }, sf)
-		pageIndex[sf] = i
-		return sf
+		pageIndex[sf] = i; return sf
 	end
-
-	local function runRefreshers()
-		for _, r in ipairs(refreshers) do
-			if r.tab == uiTab then pcall(r.fn) end
-		end
-	end
-
+	local function runRefreshers() for _, r in ipairs(refreshers) do if r.tab == uiTab then pcall(r.fn) end end end
 	local function selectTab(index)
 		uiTab = index
-		for i, p in ipairs(pages) do
-			p.Visible = (i == index)
-			tabButtons[i].BackgroundColor3 = (i == index) and C.accent or C.panel
-		end
+		for i, p in ipairs(pages) do p.Visible = (i == index); tabButtons[i].BackgroundColor3 = (i == index) and C.accent or C.panel end
 		runRefreshers()
 	end
-
 	local tabW = math.floor((WIN_W - 16 - (#tabNames - 1) * 4) / #tabNames)
 	for i, name in ipairs(tabNames) do
 		pages[i] = newPage(i)
-		tabButtons[i] = make("TextButton", {
-			Size = UDim2.fromOffset(tabW, 40), Position = UDim2.fromOffset(8 + (i - 1) * (tabW + 4), 4),
-			BackgroundColor3 = C.panel, BorderSizePixel = 0, Text = name,
-			TextColor3 = C.text, Font = Enum.Font.GothamMedium, TextSize = 12,
-		}, body)
-		corner(tabButtons[i])
-		local idx = i
+		tabButtons[i] = make("TextButton", { Size = UDim2.fromOffset(tabW, 40), Position = UDim2.fromOffset(8 + (i - 1) * (tabW + 4), 4), BackgroundColor3 = C.panel, BorderSizePixel = 0, Text = name, TextColor3 = C.text, Font = Enum.Font.GothamMedium, TextSize = 12 }, body)
+		corner(tabButtons[i]); local idx = i
 		track(tabButtons[i].Activated:Connect(function() selectTab(idx) end))
 	end
 
-	-- Вкладка 1: фарм
+	-- Вкладка 1: Фарм
 	local main = pages[1]
-	local farmBtn = make("TextButton", {
-		Size = UDim2.new(1, 0, 0, 54), BorderSizePixel = 0, Text = "",
-		TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 18,
-		LayoutOrder = nextOrder(main),
-	}, main)
+	local farmBtn = make("TextButton", { Size = UDim2.new(1, 0, 0, 54), BorderSizePixel = 0, Text = "", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 18, LayoutOrder = nextOrder(main) }, main)
 	corner(farmBtn)
-	local function refreshFarm()
-		farmBtn.Text = Config.Enabled and "AUTO FARM: ВКЛ" or "AUTO FARM: ВЫКЛ"
-		farmBtn.BackgroundColor3 = Config.Enabled and C.on or C.off
-	end
+	local function refreshFarm() farmBtn.Text = Config.Enabled and "AUTO FARM: ВКЛ" or "AUTO FARM: ВЫКЛ"; farmBtn.BackgroundColor3 = Config.Enabled and C.on or C.off end
 	track(farmBtn.Activated:Connect(function()
-		Config.Enabled = not Config.Enabled
-		if not Config.Enabled then state.AimPoint = nil end
-		refreshFarm()
-		notify(Config.Enabled and "AUTO FARM включён" or "AUTO FARM выключен")
+		state.SafeLocked = false; Config.Enabled = not Config.Enabled
+		if not Config.Enabled then state.AimPoint = nil; restoreGunHitboxes() end
+		refreshFarm(); notify(Config.Enabled and "AUTO FARM включён" or "AUTO FARM выключен")
 	end))
-	addRefresher(main, refreshFarm)
-	refreshFarm()
-
+	addRefresher(main, refreshFarm); refreshFarm()
 	addInfo(main, function()
-		return ("Статус: %s\nРоль: %s\nБаланс: %s\nСобрано: %d | сессия: %d | раундов: %d\nБлок Kick: %d | AC: %d")
-			:format(state.Status, state.Role, balanceText(), state.Collected, state.Total, state.Rounds,
-				state.BlockedKicks, state.BlockedAC)
+		return ("Статус: %s | Зона: %s\nRisk: %d%% (%s) | Роль: %s\nRem/s: %d | Kick blk: %d | AC blk: %d\nБаланс: %s\nСобрано за раунд: %d | за сессию: %d | раундов: %d")
+			:format(state.Status, state.RoundReason, state.RiskScore, state.RiskReason, state.Role, state.RemoteRate, state.BlockedKicks, state.BlockedAC, balanceText(), state.Collected, state.Total, state.Rounds)
 	end)
 	addToggle(main, "Фарм монет", function() return Config.FarmCoins end, function(v) Config.FarmCoins = v end)
-	addToggle(main, "Умные кластеры монет", function() return Config.ClusterFarm end, function(v) Config.ClusterFarm = v end)
+	addToggle(main, "Auto Grab Gun", function() return Config.GrabGun end, function(v) Config.GrabGun = v end)
+	addToggle(main, "Большой хитбокс пистолета", function() return Config.BigGunHitbox end, function(v) Config.BigGunHitbox = v; if not v then restoreGunHitboxes() end end)
 	addToggle(main, "Уход от убийцы", function() return Config.Evade end, function(v) Config.Evade = v end)
 	addToggle(main, "Завершать раунд по роли", function() return Config.EndRound end, function(v) Config.EndRound = v end)
 	addStepper(main, "Скорость", function() return Config.Speed end, function(v) Config.Speed = v end, 5, 10, 200)
+	addButton(main, "Safe Rejoin (текущий сервер)", C.accent, function()
+		state.RejoinQueued = false; safeRejoin("manual_ui")
+		local ok, err = pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end)
+		if not ok then notify("Rejoin err: " .. tostring(err)) end
+	end)
 
 	-- Вкладка 2: ESP
 	local espPage = pages[2]
@@ -2031,89 +2071,57 @@ local function buildUi()
 	addToggle(espPage, "Подписи", function() return Config.ESPNames end, function(v) Config.ESPNames = v end)
 	addToggle(espPage, "Показывать дистанцию", function() return Config.ShowDist end, function(v) Config.ShowDist = v end)
 	addToggle(espPage, "Трейсеры (нужен Drawing)", function() return Config.Tracers end, function(v)
-		if v and not drawingOk then
-			notify("Drawing недоступен в этом исполнителе")
-			return
-		end
+		if v and not drawingOk then notify("Drawing недоступен в этом исполнителе"); return end
 		Config.Tracers = v
 	end)
-	addInfo(espPage, function()
-		return "Красный: Murderer (ник)\nСиний: Sheriff (ник)\nЖёлтый: Hero (ник)\nЗелёный: Innocent (без ника)"
-	end)
+	addInfo(espPage, function() return "Красный: Murderer (ник)\nСиний: Sheriff (ник)\nЖёлтый: Hero (ник)\nЗелёный: Innocent (без ника)" end)
 
-	-- Вкладка 3: опции
+	-- Вкладка 3: Опции
 	local opt = pages[3]
-	addToggle(opt, "Анти-кик (Idled + блок Kick)", function() return Config.AntiKick end, function(v) Config.AntiKick = v end)
-	addToggle(opt, "Авто-режойн при кике", function() return Config.RejoinOnKick end, function(v) Config.RejoinOnKick = v end)
-	addToggle(opt, "Анти-чит барьер (AC/TP)", function() return Config.AntiCheatGuard end, function(v)
-		Config.AntiCheatGuard = v
-		if v then neutralizeAntiCheatSignals() end
-	end)
+	addToggle(opt, "267-Guard (адаптивный)", function() return Config.SafeMode267 end, function(v) Config.SafeMode267 = v end)
+	addToggle(opt, "Анти-AFK и перехват Kick", function() return Config.AntiKick end, function(v) Config.AntiKick = v end)
+	addToggle(opt, "Режойн в очереди при 267/Kick", function() return Config.RejoinOnKick end, function(v) Config.RejoinOnKick = v end)
+	addToggle(opt, "Anti-Cheat Guard", function() return Config.AntiCheatGuard end, function(v) Config.AntiCheatGuard = v; neutralizeAntiCheatSignals() end)
+	addToggle(opt, "Кластерный фарм монет", function() return Config.ClusterFarm end, function(v) Config.ClusterFarm = v end)
 	addToggle(opt, "Самообучение (монеты, выстрел, пушка)", function() return Config.AutoLearn end, function(v) Config.AutoLearn = v end)
 	addToggle(opt, "Стрелять выученным ремоутом", function() return Config.UseLearned end, function(v) Config.UseLearned = v end)
 	addToggle(opt, "Noclip при фарме", function() return Config.Noclip end, function(v) Config.Noclip = v end)
 	addToggle(opt, "Герой сразу охотится", function() return Config.HeroInstant end, function(v) Config.HeroInstant = v end)
 	addToggle(opt, "Шериф стреляет, если убийца рядом", function() return Config.Opportunistic end, function(v) Config.Opportunistic = v end)
 	addToggle(opt, "Подбирать выпавшую пушку", function() return Config.GrabGun end, function(v) Config.GrabGun = v end)
+	addStepper(opt, "Размер хитбокса пушки", function() return Config.GunHitboxSize end, function(v) Config.GunHitboxSize = v end, 8, 16, 120)
+	addStepper(opt, "Лимит ремоутов/сек", function() return Config.MaxRemoteRate end, function(v) Config.MaxRemoteRate = v end, 2, 6, 60)
 	addStepper(opt, "Лимит сумки (если нет метки)", function() return Config.Cap end, function(v) Config.Cap = v end, 5, 5, 100)
 	addStepper(opt, "Неудачных сборов до 'сумка полна'", function() return Config.FailLimit end, function(v) Config.FailLimit = v end, 1, 2, 10)
 	addStepper(opt, "Дистанция ухода", function() return Config.EvadeDist end, function(v) Config.EvadeDist = v end, 5, 10, 80)
 	addStepper(opt, "Паника (телепорт)", function() return Config.PanicDist end, function(v) Config.PanicDist = v end, 2, 4, 30)
 	addStepper(opt, "Дистанция за спиной цели", function() return Config.BehindOffset end, function(v) Config.BehindOffset = v end, 1, 2, 12)
 	addStepper(opt, "Пачка для автопоиска монет (шт.)", function() return Config.BurstSize end, function(v) Config.BurstSize = v end, 1, 3, 30)
-	addInput(opt, "Добавить имя монеты (вручную)", function(t)
-		Config.CoinNames[#Config.CoinNames + 1] = t
-		notify("Имя монеты добавлено: " .. t)
-		log("Добавлено имя монеты: " .. t)
-	end)
-	addInput(opt, "Добавить слово пушки (вручную)", function(t)
-		Config.GunWords[#Config.GunWords + 1] = t
-		table.clear(toolCache)
-		notify("Слово пушки добавлено: " .. t)
-	end)
-	addInput(opt, "Добавить слово ножа (вручную)", function(t)
-		Config.KnifeWords[#Config.KnifeWords + 1] = t
-		table.clear(toolCache)
-		notify("Слово ножа добавлено: " .. t)
-	end)
-	addButton(opt, "Режойн сейчас", C.accent, function()
-		state.RejoinQueued = false
-		queueRejoin("manual")
-		TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp)
-	end)
-	addButton(opt, "Сбросить калибровку баланса", C.accent, function()
-		recalibrate()
-		notify("Калибровка сброшена")
+	addInput(opt, "Добавить имя монеты (вручную)", function(t) Config.CoinNames[#Config.CoinNames + 1] = t; notify("Добавлено: " .. t) end)
+	addInput(opt, "Добавить слово пушки (вручную)", function(t) Config.GunWords[#Config.GunWords + 1] = t; table.clear(toolCache); notify("Добавлено: " .. t) end)
+	addInput(opt, "Добавить слово ножа (вручную)", function(t) Config.KnifeWords[#Config.KnifeWords + 1] = t; table.clear(toolCache); notify("Добавлено: " .. t) end)
+	addButton(opt, "Сбросить калибровку баланса", C.accent, function() recalibrate(); notify("Калибровка сброшена") end)
+	addButton(opt, "Сбросить 267-Guard и лимиты", C.accent, function()
+		state.RiskScore = 0; state.RiskReason = "сброс"; state.SafeLocked = false
+		allowTouchInterest, allowPanicTp, allowRemoteFlood = true, true, true
+		notify("267-Guard сброшен")
 	end)
 	addButton(opt, "Сбросить выученное (ремоуты, монеты)", C.accent, function()
-		table.clear(Net.learned)
-		table.clear(learnedCoinNames)
-		table.clear(Config.LearnedCoinNames)
-		table.clear(learnedCoins)
-		learnedCount = 0
-		table.clear(burst)
-		notify("Выученное сброшено")
+		table.clear(Net.learned); table.clear(learnedCoinNames); table.clear(Config.LearnedCoinNames)
+		table.clear(learnedCoins); learnedCount = 0; table.clear(burst); notify("Выученное сброшено")
 	end)
-	addButton(opt, "Сбросить счётчики сессии", C.accent, function()
-		state.Total, state.Rounds, state.Shots, state.BlockedKicks, state.BlockedAC = 0, 0, 0, 0, 0
-		state.StartedAt = os.clock()
-		notify("Счётчики сброшены")
-	end)
+	addButton(opt, "Сбросить счётчики сессии", C.accent, function() state.Total, state.Rounds, state.Shots = 0, 0, 0; state.StartedAt = os.clock(); notify("Счётчики сброшены") end)
 	addButton(opt, "Выгрузить скрипт", C.off, function() G.AeroMM2.Cleanup() end)
 
-	-- Вкладка 4: debug
+	-- Вкладка 4: Debug
 	local dbg = pages[4]
 	addToggle(dbg, "Remote Spy", function() return Net.spyOn end, function(v)
-		if v and not Net.installed then
-			notify("Хук ремоутов недоступен")
-			return
-		end
+		if v and not Net.installed then notify("Хук ремоутов недоступен"); return end
 		Net.spyOn = v
 	end)
 	addInfo(dbg, learnedText)
 	addInfo(dbg, function()
-		local from = math.max(1, #logBuffer - 11)
-		local lines = {}
+		local from = math.max(1, #logBuffer - 11); local lines = {}
 		for i = from, #logBuffer do lines[#lines + 1] = logBuffer[i] end
 		return #lines > 0 and table.concat(lines, "\n") or "лог пуст"
 	end)
@@ -2121,84 +2129,57 @@ local function buildUi()
 		local c = balanceCandidates()
 		return "Кандидаты баланса:\n" .. (#c > 0 and table.concat(c, "\n") or "нет числовых меток")
 	end)
-	addButton(dbg, "Дамп тулзов и ролей в лог", C.accent, function()
-		dumpTools(true)
-		notify("Дамп записан в лог")
-	end)
+	addButton(dbg, "Дамп тулзов и ролей в лог", C.accent, function() dumpTools(true); notify("Дамп записан в лог") end)
 	addButton(dbg, "Копировать лог", C.accent, function()
-		if Caps.setclipboard then
-			Caps.setclipboard(table.concat(logBuffer, "\n"))
-			notify("Лог скопирован")
-		else
-			notify("setclipboard недоступен")
-		end
+		if Caps.setclipboard then Caps.setclipboard(table.concat(logBuffer, "\n")); notify("Лог скопирован")
+		else notify("setclipboard недоступен") end
 	end)
 
-	-- Вкладка 5: инфо
+	-- Вкладка 5: Инфо
 	addInfo(pages[5], function()
 		local m = state.Murderer and state.Murderer.Name or "не найден"
 		local label = state.BalLabel and labelPath(state.BalLabel) or "нет"
 		local elapsed = math.max(os.clock() - state.StartedAt, 1)
 		local perHour = math.floor(state.Total / elapsed * 3600)
-		return ("Версия: %s\nExecutor: %s\nfiretouchinterest: %s | hookmetamethod: %s | queue_tp: %s\nБлок Kick: %d | Блок AC: %d | Режойн в очереди: %s\nУбийца: %s\nБаланс: %s\nМетка: %s\nЛидерстат: %s\nМонет в кэше: %d (выученных %d)\nВыстрелов/ударов: %d\nМонет/час: ~%d")
-			:format(VERSION, executorName(), yn(Caps.firetouchinterest), yn(Net.installed),
-				yn(Caps.queue_on_teleport), state.BlockedKicks, state.BlockedAC, yn(state.RejoinQueued),
-				m, balanceText(), label, leaderstatText(), math.max(coinCount, 0), math.max(learnedCount, 0),
-				state.Shots, perHour)
+		return ("Версия: %s | Executor: %s\nfiretouchinterest: %s | VIM: %s | gethui: %s\nhookmetamethod: %s | queue_on_teleport: %s | Drawing: %s\nЗона: %s | Убийца: %s | Баланс: %s\nМетка: %s | Лидерстат: %s\nМонет: %d (выуч. %d) | Выстрелов: %d | ~/ч: ~%d")
+			:format(VERSION, executorName(), yn(Caps.firetouchinterest), yn(VIM), yn(Caps.gethui),
+				yn(Net.installed), yn(Caps.queue_on_teleport), yn(drawingOk), state.RoundReason, m, balanceText(), label, leaderstatText(),
+				math.max(coinCount, 0), math.max(learnedCount, 0), state.Shots, perHour)
 	end)
 
 	selectTab(1)
 
 	local minimized = false
 	track(minBtn.Activated:Connect(function()
-		minimized = not minimized
-		body.Visible = not minimized
+		minimized = not minimized; body.Visible = not minimized
 		frame.Size = minimized and UDim2.fromOffset(WIN_W, HEAD_H) or UDim2.fromOffset(WIN_W, WIN_H)
 		minBtn.Text = minimized and "+" or "-"
 	end))
 	track(closeBtn.Activated:Connect(function() G.AeroMM2.Cleanup() end))
-
 	track(UserInputService.InputBegan:Connect(function(input, processed)
 		if processed then return end
 		local okKey, key = pcall(function() return Enum.KeyCode[Config.MenuKey] end)
-		if okKey and key and input.KeyCode == key then
-			frame.Visible = not frame.Visible
-		end
+		if okKey and key and input.KeyCode == key then frame.Visible = not frame.Visible end
 	end))
 
 	local dragging, dragStart, frameStart = false, nil, nil
 	track(header.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1
-			or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			dragStart = input.Position
-			frameStart = frame.Position
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging, dragStart, frameStart = true, input.Position, frame.Position
 		end
 	end))
 	track(UserInputService.InputChanged:Connect(function(input)
 		if not dragging then return end
-		if input.UserInputType == Enum.UserInputType.MouseMovement
-			or input.UserInputType == Enum.UserInputType.Touch then
-			local delta = input.Position - dragStart
-			local size = gui.AbsoluteSize
-			local x = math.clamp(frameStart.X.Offset + delta.X, 0, math.max(size.X - 80, 0))
-			local y = math.clamp(frameStart.Y.Offset + delta.Y, 0, math.max(size.Y - HEAD_H, 0))
-			frame.Position = UDim2.fromOffset(x, y)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			local delta = input.Position - dragStart; local size = gui.AbsoluteSize
+			frame.Position = UDim2.fromOffset(math.clamp(frameStart.X.Offset + delta.X, 0, math.max(size.X - 80, 0)), math.clamp(frameStart.Y.Offset + delta.Y, 0, math.max(size.Y - HEAD_H, 0)))
 		end
 	end))
 	track(UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1
-			or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = false
-		end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
 	end))
 
-	task.spawn(function()
-		while state.Alive do
-			runRefreshers()
-			task.wait(0.25)
-		end
-	end)
+	task.spawn(function() while state.Alive do runRefreshers(); task.wait(0.25) end end)
 end
 
 ---------------------------------------------------------------------
@@ -2206,41 +2187,18 @@ end
 ---------------------------------------------------------------------
 local function cleanup()
 	if not state.Alive then return end
-	state.Alive = false
-	state.AimPoint = nil
-	Config.Enabled = false
-	Net.spyOn = false
-	for _, fn in ipairs(cleanupTasks) do
-		pcall(fn)
-	end
-	table.clear(cleanupTasks)
-	table.clear(coins)
-	table.clear(learnedCoins)
-	table.clear(gunDrops)
-	table.clear(blacklist)
-	table.clear(labelCache)
-	table.clear(lastVals)
-	table.clear(maxSeen)
-	table.clear(votes)
-	table.clear(noise)
-	table.clear(coinNameCache)
-	table.clear(refreshers)
-	table.clear(Net.learned)
-	if espFolder then
-		pcall(function() espFolder:Destroy() end)
-		espFolder = nil
-	end
-	if gui then
-		pcall(function() gui:Destroy() end)
-		gui = nil
-	end
+	state.Alive = false; state.AimPoint = nil; Config.Enabled = false; Net.spyOn = false
+	restoreGunHitboxes()
+	for _, fn in ipairs(cleanupTasks) do pcall(fn) end
+	table.clear(cleanupTasks); table.clear(coins); table.clear(learnedCoins); table.clear(gunDrops)
+	table.clear(blacklist); table.clear(labelCache); table.clear(lastVals); table.clear(maxSeen)
+	table.clear(votes); table.clear(noise); table.clear(coinNameCache); table.clear(refreshers); table.clear(Net.learned)
+	if espFolder then pcall(function() espFolder:Destroy() end); espFolder = nil end
+	if gui then pcall(function() gui:Destroy() end); gui = nil end
 	warn(TAG .. " Выгружен")
 end
 
 G.AeroMM2 = { Cleanup = cleanup }
-
 local okUi, errUi = pcall(buildUi)
-if not okUi then
-	log("UI не создан: " .. tostring(errUi) .. " | управление через getgenv().AeroMM2Config.Enabled")
-end
+if not okUi then log("UI не создан: " .. tostring(errUi)) end
 log("Загружен v" .. VERSION .. ". AUTO FARM " .. (Config.Enabled and "включён" or "выключен"))
