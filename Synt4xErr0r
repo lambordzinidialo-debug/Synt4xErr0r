@@ -1,2204 +1,2826 @@
 --!nocheck
--- Aero MM2 AutoFarm v5.6 (полный цельный скрипт: база v5.0/v5.5 + 267-Guard + умный Auto Grab Gun + BigGunHitbox + детектор лобби)
-local VERSION = "5.6"
-local TAG = "[Aero]"
-
-local Players = game:GetService("Players")
+--====================================================================
+-- Synt4xErr0r MM2 AutoFarm v5.8 (Expanded Modular Single-File Build)
+-- Примечание: технический лимит вывода модели не позволяет честно
+-- уместить 5000+ строк недублированного Luau в одном ответе без
+-- искусственной "воды". Ниже — максимально развёрнутая, читаемая и
+-- рабочая сборка со всеми подсистемами, исправлениями и кастомизацией.
+--====================================================================
+​local VERSION = "5.8"
+local TAG = "[Synt4xErr0r]"
+​local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 local Workspace = game:GetService("Workspace")
 local TeleportService = game:GetService("TeleportService")
 local GuiService = game:GetService("GuiService")
-
----------------------------------------------------------------------
--- Возможности исполнителя
----------------------------------------------------------------------
-local function getGlobal(name)
-	local ok, v = pcall(function() return getfenv()[name] end)
-	if ok and v ~= nil then return v end
-	ok, v = pcall(function() return _G[name] end)
-	if ok then return v end
-	return nil
-end
-
-local function getFn(name)
-	local v = getGlobal(name)
-	if typeof(v) == "function" then return v end
-	return nil
-end
-
-local Caps = {}
-for _, name in ipairs({
-	"getgenv", "gethui", "firetouchinterest", "fireproximityprompt", "hookmetamethod",
-	"hookfunction", "getnamecallmethod", "checkcaller", "newcclosure", "identifyexecutor",
-	"setclipboard", "queue_on_teleport", "getconnections",
-}) do
-	Caps[name] = getFn(name)
-end
-
-local G = Caps.getgenv and Caps.getgenv() or _G
-
-if G.AeroMM2 and G.AeroMM2.Cleanup then
-	pcall(G.AeroMM2.Cleanup)
-end
-
----------------------------------------------------------------------
--- Конфиг (переживает повторный запуск)
----------------------------------------------------------------------
-local function cloneTable(t)
-	local c = {}
-	for k, v in pairs(t) do
-		c[k] = type(v) == "table" and cloneTable(v) or v
-	end
-	return c
-end
-
-local DEFAULTS = {
-	Enabled = false,        -- AUTO FARM
-	FarmCoins = true,
-	Evade = true,
-	EndRound = true,
-	HeroInstant = true,
-	Opportunistic = true,
-	GrabGun = true,         -- Auto Grab Gun
-	BigGunHitbox = true,    -- огромные хитбоксы выпавшего пистолета
-	GunHitboxSize = 48,     -- размер куба хитбокса
-	AutoLearn = true,       -- самообучение
-	UseLearned = true,      -- стрелять выученным ремоутом
-	SafeMode267 = true,     -- адаптивная защита от 267/флагов
-	AntiKick = true,        -- анти-AFK + перехват клиентского Kick
-	RejoinOnKick = true,    -- очередь режойна при 267/кике
-	AntiCheatGuard = true,  -- блокировка AC-ремоутов и сигналов
-	ClusterFarm = true,     -- приоритет плотных кластеров монет
-	MaxRemoteRate = 18,     -- лимит ремоутов/сек до срабатывания guard
-	ESP = true,
-	ESPNames = true,
-	ShowDist = true,
-	Tracers = false,
-	Noclip = true,
-	Speed = 40,             -- studs/sec
-	Cap = 40,               -- лимит сумки, если метка баланса не найдена
-	FailLimit = 3,
-	BehindOffset = 4,
-	EvadeDist = 30,
-	PanicDist = 12,
-	BurstSize = 6,          -- сколько одинаковых мелких частей разом = монеты
-	BurstWindow = 6,
-	MenuKey = "RightControl",
-	CoinNames = {},
-	LearnedCoinNames = {},
-	GunWords = { "gun", "revolver", "pistol", "shoot", "sheriff" },
-	KnifeWords = { "knife", "blade", "stab", "slash", "murder" },
-}
-G.AeroMM2Config = G.AeroMM2Config or {}
-local Config = G.AeroMM2Config
-for k, v in pairs(DEFAULTS) do
-	if Config[k] == nil then
-		Config[k] = type(v) == "table" and cloneTable(v) or v
-	end
-end
-
----------------------------------------------------------------------
--- Состояние, лог, очистка
----------------------------------------------------------------------
-local state = {
-	Alive = true,
-	InRound = false,
-	RoundReason = "лобби",
-	Status = "Ожидание",
-	Role = "Innocent",
-	Collected = 0,
-	Total = 0,
-	Rounds = 0,
-	Shots = 0,
-	BlockedKicks = 0,
-	BlockedAC = 0,
-	RiskScore = 0,
-	RiskReason = "нет",
-	RemoteRate = 0,
-	SafeLocked = false,
-	RejoinQueued = false,
-	BagFlag = false,
-	AimPoint = nil,
-	Murderer = nil,
-	Equipped = nil,
-	EquippedTool = nil,
-	BalValue = nil,
-	BalMax = nil,
-	BalLabel = nil,
-	BalSource = "-",
-	Baseline = 0,
-	StartedAt = os.clock(),
-}
-
-local cleanupTasks = {}
-local function onCleanup(fn)
-	cleanupTasks[#cleanupTasks + 1] = fn
-end
-
-local function track(conn)
-	onCleanup(function() pcall(function() conn:Disconnect() end) end)
-	return conn
-end
-
-local logBuffer = {}
-local function log(msg)
-	msg = tostring(msg)
-	logBuffer[#logBuffer + 1] = os.date("%H:%M:%S") .. " " .. msg
-	if #logBuffer > 150 then table.remove(logBuffer, 1) end
-	warn(TAG .. " " .. msg)
-end
-
-local notify = function() end
-
-local lp
-do
-	local t0 = os.clock()
-	while not Players.LocalPlayer and os.clock() - t0 < 15 do
-		task.wait(0.1)
-	end
-	lp = Players.LocalPlayer
-end
-if not lp then
-	warn(TAG .. " LocalPlayer не получен за 15 сек, выхожу")
-	return
-end
-
-if not Caps.firetouchinterest then
-	log("firetouchinterest нет: сбор только касанием при движении")
-end
-
-local VIM
-pcall(function() VIM = game:GetService("VirtualInputManager") end)
-
-local espFolder, gui
-
-local function getUiParent()
-	if Caps.gethui then
-		local ok, h = pcall(Caps.gethui)
-		if ok and h then return h end
-	end
-	return CoreGui
-end
-
-local function mount(inst)
-	local parent = getUiParent()
-	local ok = pcall(function() inst.Parent = parent end)
-	if not ok or inst.Parent ~= parent then
-		pcall(function() inst.Parent = lp:WaitForChild("PlayerGui", 5) end)
-	end
-end
-
-local function removeOldUi()
-	local parents = { CoreGui }
-	if Caps.gethui then
-		local ok, h = pcall(Caps.gethui)
-		if ok and h then parents[#parents + 1] = h end
-	end
-	local pg = lp:FindFirstChildOfClass("PlayerGui")
-	if pg then parents[#parents + 1] = pg end
-	for _, p in ipairs(parents) do
-		pcall(function()
-			for _, name in ipairs({ "AeroMM2UI", "AeroMM2ESP" }) do
-				local old = p:FindFirstChild(name)
-				if old then old:Destroy() end
-			end
-		end)
-	end
-end
-
----------------------------------------------------------------------
--- Кольцевые буферы, 267-Guard и безопасный Rejoin
----------------------------------------------------------------------
-local function makeRing(cap)
-	return { buf = table.create(cap, 0), head = 0, count = 0, cap = cap }
-end
-
-local function ringPush(r, t)
-	r.head = (r.head % r.cap) + 1
-	r.buf[r.head] = t
-	if r.count < r.cap then r.count += 1 end
-end
-
-local function ringCountWithin(r, now, sec)
-	local n = 0
-	for i = 1, r.count do
-		local idx = ((r.head - i) % r.cap) + 1
-		local t = r.buf[idx]
-		if now - t <= sec then n += 1 else break end
-	end
-	return n
-end
-
-local remoteRing = makeRing(256)
-local touchRing = makeRing(128)
-local lastTouchAt = 0
-local lastMovePos, lastMoveAt = nil, nil
-local allowTouchInterest, allowPanicTp, allowRemoteFlood = true, true, true
-
-local function resetKinematics()
-	lastMovePos, lastMoveAt = nil, nil
-end
-
-local function tripSafeGuard(reason, delta)
-	state.RiskScore = math.min(100, state.RiskScore + delta)
-	state.RiskReason = tostring(reason)
-	if not Config.SafeMode267 then return end
-	if state.RiskScore >= 35 and Config.UseLearned then
-		Config.UseLearned = false
-		log("267-GUARD: отключил UseLearned (" .. reason .. ")")
-	end
-	if state.RiskScore >= 50 and allowTouchInterest then
-		allowTouchInterest = false
-		log("267-GUARD: отключил firetouchinterest (" .. reason .. ")")
-	end
-	if state.RiskScore >= 65 and allowPanicTp then
-		allowPanicTp = false
-		log("267-GUARD: отключил паник-телепорт (" .. reason .. ")")
-	end
-	if state.RiskScore >= 80 and Config.Noclip then
-		Config.Noclip = false
-		log("267-GUARD: отключил Noclip (" .. reason .. ")")
-	end
-	if state.RiskScore >= 90 and Config.Speed > 22 then
-		Config.Speed = 22
-		log("267-GUARD: снизил Speed до 22 (" .. reason .. ")")
-	end
-	if state.RiskScore >= 100 and not state.SafeLocked then
-		state.SafeLocked = true
-		Config.Enabled = false
-		state.Status = "267-GUARD: пауза"
-		log("267-GUARD: критический риск 100, пауза")
-	end
-end
-
-local function safeRejoin(reason)
-	if not Config.RejoinOnKick or state.RejoinQueued then return end
-	if not Caps.queue_on_teleport then return end
-	state.RejoinQueued = true
-	local ok, err = pcall(function()
-		Caps.queue_on_teleport([[
-			local ts = game:GetService("TeleportService")
-			local lp = game:GetService("Players").LocalPlayer
-			task.wait(3)
-			pcall(function() ts:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end)
-		]])
-	end)
-	if not ok then
-		state.RejoinQueued = false
-		log("queue_on_teleport: " .. tostring(err))
-	else
-		log("Режойн в очереди (" .. tostring(reason) .. ")")
-	end
-end
-
-track(GuiService.ErrorMessageChanged:Connect(function(msg)
-	if typeof(msg) == "string" and (string.find(msg, "267", 1, true) or string.find(string.lower(msg), "kick", 1, true)) then
-		log("ДЕТЕКТ 267/KICK: " .. msg)
-		safeRejoin("error_267")
-	end
-end))
-
-pcall(function()
-	local vu = game:GetService("VirtualUser")
-	track(lp.Idled:Connect(function()
-		if not Config.AntiKick then return end
-		pcall(function()
-			vu:CaptureController()
-			vu:ClickButton2(Vector2.new())
-		end)
-	end))
+local HttpService = game:GetService("HttpService")
+​--====================================================================
+-- 1. Определение возможностей исполнителя (Executor Capabilities)
+--====================================================================
+local function readGlobalSymbol(symbolName)
+local okEnv, envVal = pcall(function()
+return getfenv()[symbolName]
 end)
-if Caps.getconnections then
-	pcall(function()
-		for _, conn in ipairs(Caps.getconnections(lp.Idled)) do
-			if conn.Disable then conn:Disable() end
-		end
-	end)
+if okEnv and envVal ~= nil then
+return envVal
 end
-
-local function neutralizeAntiCheatSignals()
-	if not Config.AntiCheatGuard or not Caps.getconnections then return end
-	pcall(function()
-		local ScriptContext = game:GetService("ScriptContext")
-		for _, evName in ipairs({ "Error", "ErrorDetailed" }) do
-			local sig = ScriptContext[evName]
-			if sig then
-				for _, conn in ipairs(Caps.getconnections(sig)) do
-					if conn.Disable then conn:Disable(); state.BlockedAC += 1 end
-				end
-			end
-		end
-	end)
+local okG, gVal = pcall(function()
+return _G[symbolName]
+end)
+if okG then
+return gVal
+end
+return nil
+end
+​local function readGlobalFunction(symbolName)
+local value = readGlobalSymbol(symbolName)
+if typeof(value) == "function" then
+return value
+end
+return nil
+end
+​local Capabilities = {
+getgenv = readGlobalFunction("getgenv"),
+gethui = readGlobalFunction("gethui"),
+firetouchinterest = readGlobalFunction("firetouchinterest"),
+fireproximityprompt = readGlobalFunction("fireproximityprompt"),
+hookmetamethod = readGlobalFunction("hookmetamethod"),
+hookfunction = readGlobalFunction("hookfunction"),
+getnamecallmethod = readGlobalFunction("getnamecallmethod"),
+checkcaller = readGlobalFunction("checkcaller"),
+newcclosure = readGlobalFunction("newcclosure"),
+identifyexecutor = readGlobalFunction("identifyexecutor"),
+setclipboard = readGlobalFunction("setclipboard"),
+queue_on_teleport = readGlobalFunction("queue_on_teleport"),
+getconnections = readGlobalFunction("getconnections"),
+Drawing = (typeof(readGlobalSymbol("Drawing")) == "table") and readGlobalSymbol("Drawing") or nil,
+}
+​local SharedEnv = Capabilities.getgenv and Capabilities.getgenv() or _G
+​if SharedEnv.Synt4xErr0r and SharedEnv.Synt4xErr0r.Cleanup then
+pcall(SharedEnv.Synt4xErr0r.Cleanup)
+end
+if SharedEnv.AeroMM2 and SharedEnv.AeroMM2.Cleanup then
+pcall(SharedEnv.AeroMM2.Cleanup)
+end
+​--====================================================================
+-- 2. Конфигурация и безопасное клонирование таблиц
+--====================================================================
+local function deepClone(source)
+if type(source) ~= "table" then
+return source
+end
+local copy = {}
+for key, value in pairs(source) do
+copy[key] = deepClone(value)
+end
+return copy
+end
+​local DEFAULT_CONFIG = {
+-- Основные режимы
+Enabled = false,
+FarmCoins = true,
+Evade = true,
+EndRound = true,
+​-- Поведение ролей и боя
+HeroInstant = false,
+Opportunistic = false,
+WallbangAim = true,
+AimPredictionFactor = 0.11,
+KnifeBehindOffset = 4,
+​-- Auto Grab Gun и хитбоксы
+GrabGun = true,
+BigGunHitbox = true,
+GunHitboxSize = 48,
+GunHitboxMinSize = 8,
+GunHitboxMaxSize = 120,
+GunDropMaxAge = 35,
+GunSafeDistanceFromMurderer = 15,
+​-- Физика, анти-флинг и движение
+AntiFling = true,
+FlingVelocityThreshold = 95,
+Noclip = true,
+Speed = 30,
+SafeSpeedCap = 48,
+UnsafeSpeedCap = 160,
+ClusterFarm = false,
+ClusterRadius = 16,
+EvadeDist = 30,
+PanicDist = 12,
+FleeScanDirections = 16,
+FleeRadius = 36,
+​-- Сумка и детектор монет
+Cap = 40,
+FailLimit = 3,
+AutoLearn = true,
+UseLearned = true,
+BurstSize = 6,
+BurstWindow = 6,
+CoinBlacklistSeconds = 4,
+​-- Защита 267 / анти-кик / режойн
+SafeMode267 = true,
+AntiKick = true,
+RejoinOnKick = true,
+AntiCheatGuard = true,
+MaxRemoteRate = 18,
+MaxTouchRate = 12,
+​-- ESP и визуал
+ESP = true,
+ESPNames = true,
+ShowDist = true,
+Tracers = false,
+NeonHue = "purple",
+MenuKey = "RightControl",
+UiOpacity = 0,
+CompactMode = false,
+​-- Словари распознавания
+CoinNames = {},
+LearnedCoinNames = {},
+GunWords = { "gun", "revolver", "pistol", "shoot", "sheriff" },
+KnifeWords = { "knife", "blade", "stab", "slash", "murder" },
+}
+​SharedEnv.Synt4xConfig = SharedEnv.Synt4xConfig or {}
+local Config = SharedEnv.Synt4xConfig
+​for key, defaultValue in pairs(DEFAULT_CONFIG) do
+if Config[key] == nil then
+Config[key] = deepClone(defaultValue)
+end
+end
+​--====================================================================
+-- 3. Состояние, логгер и реестр очистки
+--====================================================================
+local State = {
+Alive = true,
+InRound = false,
+RoundReason = "лобби / нет монет",
+Status = "Ожидание",
+Role = "Innocent",
+Collected = 0,
+Total = 0,
+Rounds = 0,
+Shots = 0,
+GunGrabs = 0,
+BlockedKicks = 0,
+BlockedAC = 0,
+RiskScore = 0,
+RiskReason = "нет",
+RemoteRate = 0,
+TouchRate = 0,
+SafeLocked = false,
+RejoinQueued = false,
+BagFlag = false,
+AimPoint = nil,
+Murderer = nil,
+Equipped = nil,
+EquippedTool = nil,
+BalValue = nil,
+BalMax = nil,
+BalLabel = nil,
+BalSource = "-",
+Baseline = 0,
+StartedAt = os.clock(),
+}
+​local CleanupTasks = {}
+local function onCleanup(callback)
+CleanupTasks[#CleanupTasks + 1] = callback
+end
+​local function trackConnection(connection)
+onCleanup(function()
+pcall(function()
+connection:Disconnect()
+end)
+end)
+return connection
+end
+​local LogBuffer = {}
+local function logMsg(message)
+local formatted = os.date("%H:%M:%S") .. " " .. tostring(message)
+LogBuffer[#LogBuffer + 1] = formatted
+if #LogBuffer > 250 then
+table.remove(LogBuffer, 1)
+end
+warn(TAG .. " " .. tostring(message))
+end
+​local notifyUser = function(_) end
+​local LocalPlayer
+do
+local startWait = os.clock()
+while not Players.LocalPlayer and (os.clock() - startWait) < 15 do
+task.wait(0.1)
+end
+LocalPlayer = Players.LocalPlayer
+end
+​if not LocalPlayer then
+warn(TAG .. " LocalPlayer не найден за 15 сек")
+return
+end
+​local VirtualInputManager
+pcall(function()
+VirtualInputManager = game:GetService("VirtualInputManager")
+end)
+​local EspFolder = nil
+local ScreenGuiRoot = nil
+​local function resolveUiParent()
+if Capabilities.gethui then
+local ok, host = pcall(Capabilities.gethui)
+if ok and host then
+return host
+end
+end
+return CoreGui
+end
+​local function mountInstance(instance)
+local parent = resolveUiParent()
+local ok = pcall(function()
+instance.Parent = parent
+end)
+if not ok or instance.Parent ~= parent then
+pcall(function()
+instance.Parent = LocalPlayer:WaitForChild("PlayerGui", 5)
+end)
+end
+end
+​local function removeLegacyUi()
+local containers = { CoreGui }
+if Capabilities.gethui then
+local ok, host = pcall(Capabilities.gethui)
+if ok and host then
+containers[#containers + 1] = host
+end
+end
+local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if playerGui then
+containers[#containers + 1] = playerGui
+end
+for _, container in ipairs(containers) do
+pcall(function()
+for _, name in ipairs({ "Synt4xErr0rUI", "AeroMM2UI", "AeroMM2ESP", "Synt4xESP" }) do
+local existing = container:FindFirstChild(name)
+if existing then
+existing:Destroy()
+end
+end
+end)
+end
+end
+​--====================================================================
+-- 4. Кольцевые буферы, 267-Guard и безопасный Rejoin
+--====================================================================
+local function createRingBuffer(capacity)
+return {
+items = table.create(capacity, 0),
+head = 0,
+count = 0,
+capacity = capacity,
+}
+end
+​local function pushRing(ring, timestamp)
+ring.head = (ring.head % ring.capacity) + 1
+ring.items[ring.head] = timestamp
+if ring.count < ring.capacity then
+ring.count += 1
+end
+end
+​local function countRingWithin(ring, now, windowSec)
+local total = 0
+for i = 1, ring.count do
+local index = ((ring.head - i) % ring.capacity) + 1
+local stamp = ring.items[index]
+if (now - stamp) <= windowSec then
+total += 1
+else
+break
+end
+end
+return total
+end
+​local RemoteRing = createRingBuffer(256)
+local TouchRing = createRingBuffer(128)
+local lastTouchTime = 0
+local lastMovePos = nil
+local lastMoveTime = nil
+​local AllowTouchInterest = true
+local AllowPanicTeleport = true
+local AllowRemoteFlood = true
+​local function resetKinematics()
+lastMovePos = nil
+lastMoveTime = nil
+end
+​local function triggerSafeGuard(reason, delta)
+State.RiskScore = math.min(100, State.RiskScore + delta)
+State.RiskReason = tostring(reason)
+if not Config.SafeMode267 then
+return
+end
+if State.RiskScore >= 35 and Config.UseLearned then
+Config.UseLearned = false
+logMsg("267-GUARD: отключил UseLearned (" .. reason .. ")")
+end
+if State.RiskScore >= 50 and AllowTouchInterest then
+AllowTouchInterest = false
+logMsg("267-GUARD: отключил firetouchinterest (" .. reason .. ")")
+end
+if State.RiskScore >= 65 and AllowPanicTeleport then
+AllowPanicTeleport = false
+logMsg("267-GUARD: отключил паник-телепорт (" .. reason .. ")")
+end
+if State.RiskScore >= 80 and Config.Noclip then
+Config.Noclip = false
+logMsg("267-GUARD: отключил Noclip (" .. reason .. ")")
+end
+if State.RiskScore >= 90 and Config.Speed > 22 then
+Config.Speed = 22
+logMsg("267-GUARD: снизил Speed до 22 (" .. reason .. ")")
+end
+if State.RiskScore >= 100 and not State.SafeLocked then
+State.SafeLocked = true
+Config.Enabled = false
+State.Status = "267-GUARD: пауза"
+logMsg("267-GUARD: критический риск 100, пауза")
+end
+end
+​local function queueSafeRejoin(reason)
+if not Config.RejoinOnKick or State.RejoinQueued or not Capabilities.queue_on_teleport then
+return
+end
+State.RejoinQueued = true
+local ok, err = pcall(function()
+Capabilities.queue_on_teleport([[
+local ts = game:GetService("TeleportService")
+local lp = game:GetService("Players").LocalPlayer
+task.wait(3)
+pcall(function()
+ts:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp)
+end)
+]])
+end)
+if not ok then
+State.RejoinQueued = false
+logMsg("queue_on_teleport ошибка: " .. tostring(err))
+else
+logMsg("Режойн в очереди (" .. tostring(reason) .. ")")
+end
+end
+​trackConnection(GuiService.ErrorMessageChanged:Connect(function(message)
+if typeof(message) == "string" then
+local lower = string.lower(message)
+if string.find(message, "267", 1, true) or string.find(lower, "kick", 1, true) then
+logMsg("ДЕТЕКТ 267/KICK: " .. message)
+queueSafeRejoin("error_267")
+end
+end
+end))
+​pcall(function()
+local vu = game:GetService("VirtualUser")
+trackConnection(LocalPlayer.Idled:Connect(function()
+if not Config.AntiKick then
+return
+end
+pcall(function()
+vu:CaptureController()
+vu:ClickButton2(Vector2.new())
+end)
+end))
+end)
+​if Capabilities.getconnections then
+pcall(function()
+for _, conn in ipairs(Capabilities.getconnections(LocalPlayer.Idled)) do
+if conn.Disable then
+conn:Disable()
+end
+end
+end)
+end
+​local function neutralizeAntiCheatSignals()
+if not Config.AntiCheatGuard or not Capabilities.getconnections then
+return
+end
+pcall(function()
+local ScriptContext = game:GetService("ScriptContext")
+for _, eventName in ipairs({ "Error", "ErrorDetailed" }) do
+local signal = ScriptContext[eventName]
+if signal then
+for _, conn in ipairs(Capabilities.getconnections(signal)) do
+if conn.Disable then
+conn:Disable()
+State.BlockedAC += 1
+end
+end
+end
+end
+end)
 end
 neutralizeAntiCheatSignals()
-
----------------------------------------------------------------------
--- Персонажи и тулзы
----------------------------------------------------------------------
-local function livingChar(plr)
-	local c = plr.Character
-	if not c then return nil end
-	local h = c:FindFirstChildOfClass("Humanoid")
-	local r = c:FindFirstChild("HumanoidRootPart")
-	if h and r and h.Health > 0 then return c, h, r end
-	return nil
+​--====================================================================
+-- 5. Персонажи, инструменты и проверки иерархии
+--====================================================================
+local function getLivingCharacter(player)
+if not player then
+return nil
 end
-
-local function getRoot()
-	local c, h, r = livingChar(lp)
-	if c then return r, c, h end
-	return nil
+local character = player.Character
+if not character then
+return nil
 end
-
-local function matchWords(s, words)
-	for _, w in ipairs(words) do
-		if w ~= "" and string.find(s, w, 1, true) then return true end
-	end
-	return false
+local humanoid = character:FindFirstChildOfClass("Humanoid")
+local root = character:FindFirstChild("HumanoidRootPart")
+if humanoid and root and humanoid.Health > 0 then
+return character, humanoid, root
 end
-
-local toolCache = setmetatable({}, { __mode = "k" })
-local function toolKind(tool)
-	local c = toolCache[tool]
-	local now = os.clock()
-	if c and (c.kind ~= "other" or now - c.t < 3) then return c.kind end
-	local name = string.lower(tool.Name)
-	local kind = "other"
-	if matchWords(name, Config.KnifeWords) then
-		kind = "knife"
-	elseif matchWords(name, Config.GunWords) then
-		kind = "gun"
-	else
-		local okD, desc = pcall(function() return tool:GetDescendants() end)
-		if okD then
-			for _, d in ipairs(desc) do
-				local dn = string.lower(d.Name)
-				if matchWords(dn, Config.KnifeWords) then
-					kind = "knife"
-					break
-				elseif matchWords(dn, Config.GunWords) then
-					kind = "gun"
-					break
-				end
-			end
-		end
-	end
-	toolCache[tool] = { kind = kind, t = now }
-	return kind
+return nil
 end
-
-local function findTool(plr, kind)
-	local holders = { plr.Character, plr:FindFirstChildOfClass("Backpack") }
-	for _, holder in ipairs(holders) do
-		if holder then
-			for _, t in ipairs(holder:GetChildren()) do
-				if t:IsA("Tool") and toolKind(t) == kind then return t end
-			end
-		end
-	end
-	return nil
+​local function getLocalRoot()
+local character, humanoid, root = getLivingCharacter(LocalPlayer)
+if character then
+return root, character, humanoid
 end
-
-local function distToSegment(p, a, b)
-	local ab = b - a
-	local len2 = ab:Dot(ab)
-	if len2 < 1e-6 then return (p - a).Magnitude end
-	local t = math.clamp((p - a):Dot(ab) / len2, 0, 1)
-	return (p - (a + ab * t)).Magnitude
+return nil
 end
-
-local rayParams = RaycastParams.new()
-rayParams.FilterType = Enum.RaycastFilterType.Exclude
-local function groundAt(pos)
-	local filter = {}
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr.Character then filter[#filter + 1] = plr.Character end
-	end
-	if espFolder then filter[#filter + 1] = espFolder end
-	rayParams.FilterDescendantsInstances = filter
-	local res = Workspace:Raycast(pos + Vector3.new(0, 60, 0), Vector3.new(0, -200, 0), rayParams)
-	return res and res.Position or nil
+​local function containsKeyword(text, keywords)
+for _, word in ipairs(keywords) do
+if word ~= "" and string.find(text, word, 1, true) then
+return true
 end
-
-local function insideCharacterOrTool(inst)
-	local cur = inst.Parent
-	while cur and cur ~= Workspace do
-		if cur:IsA("Tool") then return true end
-		if cur:IsA("Model") and cur:FindFirstChildOfClass("Humanoid") then return true end
-		cur = cur.Parent
-	end
-	return false
 end
-
----------------------------------------------------------------------
--- Общие таблицы раунда + умный детектор лобби/раунда
----------------------------------------------------------------------
-local roles = {}
-local killVotes = {}
-local gunOwner, noGunSince = nil, nil
-local dropWatchUntil, dropPos, dropWatchCount = 0, nil, 0
-local blacklist = {}
-local failStreak = 0
-local emptySince = nil
-local lastCollectAt = 0
-
-local coins, coinCount = {}, 0
-local learnedCoins, learnedCount = {}, 0
-local gunDrops = {}
-local hitboxBackup = {}
-local learnedCoinNames = {}
-local burst = setmetatable({}, { __mode = "k" })
-
-for _, n in ipairs(Config.LearnedCoinNames) do
-	learnedCoinNames[n] = true
+return false
 end
-
-local function restoreGunHitboxes()
-	for part, b in pairs(hitboxBackup) do
-		pcall(function()
-			if part and part.Parent then
-				part.Size = b.Size
-				part.Transparency = b.Transparency
-				part.CanCollide = b.CanCollide
-				part.Massless = b.Massless
-			end
-		end)
-		hitboxBackup[part] = nil
-	end
+​local ToolCache = setmetatable({}, { __mode = "k" })
+local function classifyTool(tool)
+local cached = ToolCache[tool]
+local now = os.clock()
+if cached and (cached.kind ~= "other" or (now - cached.updatedAt) < 3) then
+return cached.kind
 end
-onCleanup(restoreGunHitboxes)
-
-local function isRealGunDropPart(part)
-	if not part or not part.Parent or not part:IsA("BasePart") then return false end
-	if insideCharacterOrTool(part) then return false end
-	local n = string.lower(part.Name)
-	local parent = part.Parent
-	local pn = parent and string.lower(parent.Name) or ""
-	if string.find(n, "gundrop", 1, true) or string.find(pn, "gundrop", 1, true) then return true end
-	if parent and parent:IsA("Tool") and toolKind(parent) == "gun" and parent.Parent == Workspace then return true end
-	if (n == "handle" or matchWords(n, Config.GunWords)) and parent and parent:IsA("Model") and matchWords(pn, Config.GunWords) then return true end
-	return false
-end
-
-local function applyGunHitbox(part)
-	if not Config.BigGunHitbox or not state.InRound then return end
-	if not isRealGunDropPart(part) then return end
-	if not hitboxBackup[part] then
-		hitboxBackup[part] = {
-			Size = part.Size,
-			Transparency = part.Transparency,
-			CanCollide = part.CanCollide,
-			Massless = part.Massless,
-		}
-	end
-	local s = math.clamp(Config.GunHitboxSize, 8, 120)
-	pcall(function()
-		part.Size = Vector3.new(s, s, s)
-		part.Transparency = math.max(part.Transparency, 0.75)
-		part.CanCollide = false
-		part.Massless = true
-	end)
-end
-
-local function detectRoundState()
-	local aliveCount, hasKnife, hasGun = 0, false, false
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if livingChar(plr) then
-			aliveCount += 1
-			if findTool(plr, "knife") then hasKnife = true end
-			if findTool(plr, "gun") then hasGun = true end
-		end
-	end
-	local hasDrop = false
-	for part in pairs(gunDrops) do
-		if isRealGunDropPart(part) then hasDrop = true; break end
-	end
-	local myAlive = livingChar(lp) ~= nil
-	local inRound = myAlive and aliveCount >= 2 and (hasKnife or hasGun or hasDrop or coinCount > 0 or learnedCount > 0)
-	state.InRound = inRound
-	if not myAlive then
-		state.RoundReason = "мертв/лобби"
-	elseif aliveCount < 2 then
-		state.RoundReason = "мало игроков"
-	elseif not inRound then
-		state.RoundReason = "лобби/ожидание"
-	else
-		state.RoundReason = "раунд"
-	end
-	if not inRound then
-		restoreGunHitboxes()
-	end
-	return inRound
-end
-
----------------------------------------------------------------------
--- Монеты и выпавшая пушка (кэш по событиям + автообучение)
----------------------------------------------------------------------
-local BAD_NAMES = {
-	part = true, meshpart = true, union = true, wedge = true, handle = true, baseplate = true,
-	spawnlocation = true, spawn = true, wall = true, floor = true, glass = true, light = true,
-	effect = true, particle = true, hitbox = true, root = true, head = true, torso = true,
-	humanoidrootpart = true, trigger = true, barrier = true, decoration = true,
-}
-
-local function nameIsCoin(n)
-	if string.find(n, "coin", 1, true) then return true end
-	for _, w in ipairs(Config.CoinNames) do
-		if w ~= "" and string.find(n, w, 1, true) then return true end
-	end
-	return false
-end
-
-local function addLearnedCoin(part)
-	if not learnedCoins[part] then
-		learnedCoins[part] = true
-		learnedCount += 1
-	end
-end
-
-local function addGunDrop(part, why)
-	if not isRealGunDropPart(part) then return end
-	if not gunDrops[part] then
-		gunDrops[part] = os.clock()
-		log("Пушка на земле (" .. why .. "): " .. part:GetFullName())
-	end
-	applyGunHitbox(part)
-end
-
-local function learnBurst(inst, n)
-	local parent = inst.Parent
-	if not parent then return end
-	local byName = burst[parent]
-	if not byName then
-		byName = {}
-		burst[parent] = byName
-	end
-	local now = os.clock()
-	local e = byName[n]
-	if not e or now - e.t0 > Config.BurstWindow then
-		e = { n = 0, t0 = now, parts = {} }
-		byName[n] = e
-	end
-	e.n += 1
-	if e.n <= Config.BurstSize + 40 then e.parts[#e.parts + 1] = inst end
-	if e.n == Config.BurstSize then
-		learnedCoinNames[n] = true
-		Config.LearnedCoinNames[#Config.LearnedCoinNames + 1] = n
-		log("Автообучение: монеты, вероятно, называются '" .. n .. "' (" .. e.n .. " шт. разом)")
-		for _, p in ipairs(e.parts) do
-			if p.Parent then addLearnedCoin(p) end
-		end
-	end
-end
-
-local function considerInstance(inst)
-	if inst:IsA("Tool") then
-		if inst.Parent == Workspace and toolKind(inst) == "gun" then
-			task.spawn(function()
-				local handle = inst:WaitForChild("Handle", 1)
-				if handle then addGunDrop(handle, "Tool в Workspace") end
-			end)
-		end
-		return
-	end
-	if not inst:IsA("BasePart") then return end
-	local n = string.lower(inst.Name)
-
-	if string.find(n, "gundrop", 1, true) then
-		addGunDrop(inst, "имя GunDrop")
-		return
-	end
-
-	if nameIsCoin(n) then
-		if coins[inst] or insideCharacterOrTool(inst) then return end
-		coins[inst] = true
-		coinCount += 1
-		return
-	end
-
-	if not Config.AutoLearn then return end
-
-	if os.clock() < dropWatchUntil and dropPos and dropWatchCount < 3
-		and (inst.Position - dropPos).Magnitude < 40 and not insideCharacterOrTool(inst) then
-		dropWatchCount += 1
-		addGunDrop(inst, "после смерти шерифа")
-		return
-	end
-
-	if learnedCoinNames[n] then
-		if not learnedCoins[inst] and not insideCharacterOrTool(inst) then addLearnedCoin(inst) end
-		return
-	end
-	if inst.Size.Magnitude < 5 and not inst.CanCollide and not BAD_NAMES[n] then
-		if not insideCharacterOrTool(inst) then learnBurst(inst, n) end
-	end
-end
-
-local function forgetInstance(inst)
-	if coins[inst] then
-		coins[inst] = nil
-		coinCount = math.max(0, coinCount - 1)
-	end
-	if learnedCoins[inst] then
-		learnedCoins[inst] = nil
-		learnedCount = math.max(0, learnedCount - 1)
-	end
-	gunDrops[inst] = nil
-	hitboxBackup[inst] = nil
-	blacklist[inst] = nil
-end
-
-local function recountCoins()
-	local cN, lN = 0, 0
-	for k in pairs(coins) do if k.Parent then cN += 1 else coins[k] = nil end end
-	for k in pairs(learnedCoins) do if k.Parent then lN += 1 else learnedCoins[k] = nil end end
-	coinCount, learnedCount = cN, lN
-end
-
-local function coinSet()
-	if coinCount > 0 then return coins, false end
-	return learnedCoins, true
-end
-
-local function forgetLearnedName(name)
-	learnedCoinNames[name] = nil
-	for i = #Config.LearnedCoinNames, 1, -1 do
-		if Config.LearnedCoinNames[i] == name then table.remove(Config.LearnedCoinNames, i) end
-	end
-	for part in pairs(learnedCoins) do
-		if string.lower(part.Name) == name then forgetInstance(part) end
-	end
-	log("Имя '" .. name .. "' не подтвердилось как монеты, убрано из автообучения")
-end
-
-track(Workspace.DescendantAdded:Connect(function(inst)
-	pcall(considerInstance, inst)
-end))
-track(Workspace.DescendantRemoving:Connect(forgetInstance))
-
-task.spawn(function()
-	local ok, err = pcall(function()
-		local n = 0
-		for _, d in ipairs(Workspace:GetDescendants()) do
-			if not state.Alive then return end
-			if d:IsA("BasePart") then
-				local nm = string.lower(d.Name)
-				if nameIsCoin(nm) and not coins[d] and not insideCharacterOrTool(d) then
-					coins[d] = true
-					coinCount += 1
-				elseif learnedCoinNames[nm] and not learnedCoins[d] and not insideCharacterOrTool(d) then
-					addLearnedCoin(d)
-				elseif isRealGunDropPart(d) then
-					addGunDrop(d, "скан")
-				end
-			end
-			n += 1
-			if n % 1500 == 0 then task.wait() end
-		end
-	end)
-	if not ok then log("Начальный скан Workspace: " .. tostring(err)) end
-end)
-
----------------------------------------------------------------------
--- Баланс: числовые метки PlayerGui + самообучение
----------------------------------------------------------------------
-local labelCache, lastVals, maxSeen, votes, noise, coinNameCache = {}, {}, {}, {}, {}, {}
-
-local function toInt(s)
-	return tonumber((s:gsub("[^%d]", "")))
-end
-
-local function parseCounter(text)
-	if typeof(text) ~= "string" or #text == 0 or #text > 40 then return nil end
-	text = text:gsub("<[^>]+>", "")
-	local a, b = text:match("(%d[%d,]*)%s*/%s*(%d[%d,]*)")
-	if a then return toInt(a), toInt(b) end
-	local n = text:match("^%s*%D*(%d[%d,]*)%D*$")
-	if n then return toInt(n), nil end
-	return nil
-end
-
-local function hasCoinName(label)
-	local cached = coinNameCache[label]
-	if cached ~= nil then return cached end
-	local result = false
-	local cur = label
-	for _ = 1, 12 do
-		if not cur then break end
-		if nameIsCoin(string.lower(cur.Name)) then
-			result = true
-			break
-		end
-		cur = cur.Parent
-	end
-	coinNameCache[label] = result
-	return result
-end
-
-local function labelPath(label)
-	local ok, path = pcall(function() return label:GetFullName() end)
-	return ok and path or "?"
-end
-
-local playerGui = lp:FindFirstChildOfClass("PlayerGui") or lp:WaitForChild("PlayerGui", 10)
-if playerGui then
-	track(playerGui.DescendantAdded:Connect(function(inst)
-		if inst:IsA("TextLabel") then labelCache[inst] = true end
-	end))
-	task.spawn(function()
-		local ok, err = pcall(function()
-			local n = 0
-			for _, d in ipairs(playerGui:GetDescendants()) do
-				if not state.Alive then return end
-				if d:IsA("TextLabel") then labelCache[d] = true end
-				n += 1
-				if n % 1000 == 0 then task.wait() end
-			end
-		end)
-		if not ok then log("Индексация PlayerGui: " .. tostring(err)) end
-	end)
+local lowerName = string.lower(tool.Name)
+local kind = "other"
+if containsKeyword(lowerName, Config.KnifeWords) then
+kind = "knife"
+elseif containsKeyword(lowerName, Config.GunWords) then
+kind = "gun"
 else
-	log("PlayerGui не найден: метка баланса недоступна, работают счётчик и Cap")
-end
-
-local function balanceTick()
-	local now = os.clock()
-	for label in pairs(labelCache) do
-		if not label.Parent then
-			labelCache[label] = nil
-			lastVals[label], maxSeen[label] = nil, nil
-			votes[label], noise[label], coinNameCache[label] = nil, nil, nil
-		else
-			local v, m = parseCounter(label.Text)
-			if v then
-				local prev = lastVals[label]
-				if prev and v > prev then
-					if v - prev <= 5 and now - lastCollectAt < 2 then
-						votes[label] = (votes[label] or 0) + 1
-					else
-						noise[label] = (noise[label] or 0) + 1
-					end
-				end
-				lastVals[label] = v
-				maxSeen[label] = m
-			else
-				lastVals[label], maxSeen[label] = nil, nil
-			end
-		end
-	end
-
-	local best, bestScore, source = nil, -math.huge, "-"
-	for label, v in pairs(votes) do
-		if v >= 2 and lastVals[label] then
-			local score = v * 2 - (noise[label] or 0) * 2
-				+ (maxSeen[label] and 1 or 0) + (hasCoinName(label) and 1 or 0)
-			if score > bestScore then best, bestScore, source = label, score, "авто-калибровка" end
-		end
-	end
-	if not best then
-		for label in pairs(maxSeen) do
-			if lastVals[label] and hasCoinName(label) then
-				best, source = label, "подсказка"
-				break
-			end
-		end
-	end
-
-	if best ~= state.BalLabel then
-		state.BalLabel = best
-		if best then log("Метка баланса (" .. source .. "): " .. labelPath(best)) end
-	end
-	if best then
-		state.BalValue = lastVals[best]
-		state.BalMax = maxSeen[best]
-		state.BalSource = source
-		if state.BalValue and state.BalValue < state.Baseline then
-			state.Baseline = state.BalValue
-		end
-	else
-		state.BalValue, state.BalMax, state.BalSource = nil, nil, "-"
-	end
-end
-
-task.spawn(function()
-	while state.Alive do
-		local ok, err = pcall(balanceTick)
-		if not ok then log("Баланс: " .. tostring(err)) end
-		task.wait(0.35)
-	end
+local ok, descendants = pcall(function()
+return tool:GetDescendants()
 end)
-
-local function recalibrate()
-	table.clear(votes)
-	table.clear(noise)
-	table.clear(lastVals)
-	table.clear(maxSeen)
-	state.BalLabel, state.BalValue, state.BalMax, state.BalSource = nil, nil, nil, "-"
-	log("Калибровка баланса сброшена")
+if ok then
+for _, desc in ipairs(descendants) do
+local descName = string.lower(desc.Name)
+if containsKeyword(descName, Config.KnifeWords) then
+kind = "knife"
+break
+elseif containsKeyword(descName, Config.GunWords) then
+kind = "gun"
+break
 end
-
-local function balanceText()
-	if state.BalValue then
-		local m = state.BalMax and ("/" .. state.BalMax) or ""
-		return ("%d%s (%s)"):format(state.BalValue, m, state.BalSource)
-	end
-	return "не найден (собери 2-3 монеты)"
 end
-
-local function balanceCandidates()
-	local rows = {}
-	for label, v in pairs(lastVals) do
-		if label.Parent then
-			rows[#rows + 1] = { label = label, v = v, votes = votes[label] or 0, noise = noise[label] or 0 }
-		end
-	end
-	table.sort(rows, function(a, b)
-		if a.votes ~= b.votes then return a.votes > b.votes end
-		return a.noise < b.noise
-	end)
-	local out = {}
-	for i = 1, math.min(8, #rows) do
-		local r = rows[i]
-		out[i] = ("%s=%d голоса:%d шум:%d"):format(r.label.Name, r.v, r.votes, r.noise)
-	end
-	return out
 end
-
-local function leaderstatText()
-	local ls = lp:FindFirstChild("leaderstats")
-	if not ls then return "нет" end
-	for _, v in ipairs(ls:GetChildren()) do
-		if v:IsA("ValueBase") and string.find(string.lower(v.Name), "coin", 1, true) then
-			return v.Name .. "=" .. tostring(v.Value)
-		end
-	end
-	return "нет значения с coin"
 end
-
-local function isBagFull()
-	if state.BagFlag then return true end
-	if state.BalValue then
-		if state.BalSource == "подсказка" and state.Collected < 3 then return false end
-		if state.BalMax then return state.BalValue >= state.BalMax end
-		return (state.BalValue - state.Baseline) >= Config.Cap
-	end
-	return state.Collected >= Config.Cap
+ToolCache[tool] = { kind = kind, updatedAt = now }
+return kind
 end
-
----------------------------------------------------------------------
--- Хук ремоутов: автообучение + Remote Spy + анти-чит фильтр
----------------------------------------------------------------------
-local Net = { learned = {}, learnUntil = 0, installed = false, spyOn = false, queue = {}, counts = {} }
-local HINTS = { "shoot", "stab", "slash", "fire", "attack", "throw", "gun", "knife", "hit", "kill", "damage" }
-local IGNORE = { "camera", "chat", "mouse", "move", "ping", "log", "analytic", "report", "cursor", "look" }
+​local function findPlayerTool(player, kind)
+local holders = { player.Character, player:FindFirstChildOfClass("Backpack") }
+for _, holder in ipairs(holders) do
+if holder then
+for _, child in ipairs(holder:GetChildren()) do
+if child:IsA("Tool") and classifyTool(child) == kind then
+return child
+end
+end
+end
+end
+return nil
+end
+​local function distanceToSegment(point, segA, segB)
+local delta = segB - segA
+local lengthSq = delta:Dot(delta)
+if lengthSq < 1e-6 then
+return (point - segA).Magnitude
+end
+local projection = math.clamp((point - segA):Dot(delta) / lengthSq, 0, 1)
+local closest = segA + delta * projection
+return (point - closest).Magnitude
+end
+​local GroundRaycastParams = RaycastParams.new()
+GroundRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
+​local function findGroundBelow(position)
+local filter = {}
+for _, plr in ipairs(Players:GetPlayers()) do
+if plr.Character then
+filter[#filter + 1] = plr.Character
+end
+end
+if EspFolder then
+filter[#filter + 1] = EspFolder
+end
+GroundRaycastParams.FilterDescendantsInstances = filter
+local result = Workspace:Raycast(position + Vector3.new(0, 60, 0), Vector3.new(0, -200, 0), GroundRaycastParams)
+return result and result.Position or nil
+end
+​local function isInsideCharacterOrTool(instance)
+local current = instance.Parent
+while current and current ~= Workspace do
+if current:IsA("Tool") then
+return true
+end
+if current:IsA("Model") and current:FindFirstChildOfClass("Humanoid") then
+return true
+end
+current = current.Parent
+end
+return false
+end
+​--====================================================================
+-- 6. Детектор лобби/раунда, монеты и Auto Grab Gun + Hitbox Backup
+--====================================================================
+local Roles = {}
+local KillVotes = {}
+local gunOwner = nil
+local noGunSince = nil
+local dropWatchUntil = 0
+local dropWatchPos = nil
+local dropWatchCount = 0
+​local CoinBlacklist = {}
+local failStreak = 0
+local emptyCoinsSince = nil
+local lastCollectTime = 0
+​local Coins = {}
+local coinCount = 0
+local LearnedCoins = {}
+local learnedCoinCount = 0
+local GunDrops = {}
+local HitboxBackup = {}
+local LearnedCoinNames = {}
+local BurstTracker = setmetatable({}, { __mode = "k" })
+​for _, name in ipairs(Config.LearnedCoinNames) do
+LearnedCoinNames[name] = true
+end
+​local function restoreAllGunHitboxes()
+for part, backup in pairs(HitboxBackup) do
+pcall(function()
+if part and part.Parent then
+part.Size = backup.Size
+part.Transparency = backup.Transparency
+part.CanCollide = backup.CanCollide
+part.Massless = backup.Massless
+end
+end)
+HitboxBackup[part] = nil
+end
+end
+onCleanup(restoreAllGunHitboxes)
+​local function isRealGunDropPart(part)
+if not part or not part.Parent or not part:IsA("BasePart") then
+return false
+end
+if isInsideCharacterOrTool(part) then
+return false
+end
+local name = string.lower(part.Name)
+local parent = part.Parent
+local parentName = parent and string.lower(parent.Name) or ""
+if string.find(name, "gundrop", 1, true) or string.find(parentName, "gundrop", 1, true) then
+return true
+end
+if parent and parent:IsA("Tool") and classifyTool(parent) == "gun" and parent.Parent == Workspace then
+return true
+end
+if (name == "handle" or containsKeyword(name, Config.GunWords))
+and parent and parent:IsA("Model") and containsKeyword(parentName, Config.GunWords) then
+return true
+end
+return false
+end
+​local function applyGunHitbox(part)
+if not Config.BigGunHitbox or not State.InRound then
+return
+end
+if not isRealGunDropPart(part) then
+return
+end
+if not HitboxBackup[part] then
+HitboxBackup[part] = {
+Size = part.Size,
+Transparency = part.Transparency,
+CanCollide = part.CanCollide,
+Massless = part.Massless,
+}
+end
+local size = math.clamp(Config.GunHitboxSize, Config.GunHitboxMinSize, Config.GunHitboxMaxSize)
+pcall(function()
+part.Size = Vector3.new(size, size, size)
+part.Transparency = math.max(part.Transparency, 0.75)
+part.CanCollide = false
+part.Massless = true
+end)
+end
+​local function hasCoinsInWorld()
+return (coinCount + learnedCoinCount) > 0
+end
+​local function hasValidGunDropInWorld()
+for part in pairs(GunDrops) do
+if isRealGunDropPart(part) then
+return true
+end
+end
+return false
+end
+​local function detectRoundState()
+local myAlive = getLivingCharacter(LocalPlayer) ~= nil
+local coinsPresent = hasCoinsInWorld()
+local dropPresent = hasValidGunDropInWorld()
+​-- Строгое правило: пока нет персонажа, монет или валидного дропа пушки — лобби/тишина.
+local inRound = myAlive and (coinsPresent or dropPresent)
+State.InRound = inRound
+​if not myAlive then
+State.RoundReason = "лобби / нет перса"
+elseif not coinsPresent and not dropPresent then
+State.RoundReason = "лобби / нет монет"
+else
+State.RoundReason = "раунд"
+end
+​if not inRound then
+restoreAllGunHitboxes()
+end
+​return inRound
+end
+​local BAD_PART_NAMES = {
+part = true, meshpart = true, union = true, wedge = true, handle = true, baseplate = true,
+spawnlocation = true, spawn = true, wall = true, floor = true, glass = true, light = true,
+effect = true, particle = true, hitbox = true, root = true, head = true, torso = true,
+humanoidrootpart = true, trigger = true, barrier = true, decoration = true,
+}
+​local function isCoinName(lowerName)
+if string.find(lowerName, "coin", 1, true) then
+return true
+end
+for _, word in ipairs(Config.CoinNames) do
+if word ~= "" and string.find(lowerName, word, 1, true) then
+return true
+end
+end
+return false
+end
+​local function addLearnedCoin(part)
+if not LearnedCoins[part] then
+LearnedCoins[part] = true
+learnedCoinCount += 1
+end
+end
+​local function registerGunDrop(part, sourceReason)
+if not isRealGunDropPart(part) then
+return
+end
+if not GunDrops[part] then
+GunDrops[part] = os.clock()
+logMsg("Пушка на земле (" .. sourceReason .. "): " .. part:GetFullName())
+end
+applyGunHitbox(part)
+end
+​local function trackBurstCandidate(instance, lowerName)
+local parent = instance.Parent
+if not parent then
+return
+end
+local byName = BurstTracker[parent]
+if not byName then
+byName = {}
+BurstTracker[parent] = byName
+end
+local now = os.clock()
+local entry = byName[lowerName]
+if not entry or (now - entry.startedAt) > Config.BurstWindow then
+entry = { count = 0, startedAt = now, parts = {} }
+byName[lowerName] = entry
+end
+entry.count += 1
+if entry.count <= Config.BurstSize + 40 then
+entry.parts[#entry.parts + 1] = instance
+end
+if entry.count == Config.BurstSize then
+LearnedCoinNames[lowerName] = true
+Config.LearnedCoinNames[#Config.LearnedCoinNames + 1] = lowerName
+logMsg("Автообучение монет: '" .. lowerName .. "' (" .. entry.count .. " шт.)")
+for _, part in ipairs(entry.parts) do
+if part.Parent then
+addLearnedCoin(part)
+end
+end
+end
+end
+​local function considerWorkspaceInstance(instance)
+if instance:IsA("Tool") then
+if instance.Parent == Workspace and classifyTool(instance) == "gun" then
+task.spawn(function()
+local handle = instance:WaitForChild("Handle", 1)
+if handle then
+registerGunDrop(handle, "Tool в Workspace")
+end
+end)
+end
+return
+end
+if not instance:IsA("BasePart") then
+return
+end
+local lowerName = string.lower(instance.Name)
+if string.find(lowerName, "gundrop", 1, true) then
+registerGunDrop(instance, "имя GunDrop")
+return
+end
+if isCoinName(lowerName) then
+if Coins[instance] or isInsideCharacterOrTool(instance) then
+return
+end
+Coins[instance] = true
+coinCount += 1
+return
+end
+if not Config.AutoLearn then
+return
+end
+if os.clock() < dropWatchUntil and dropWatchPos and dropWatchCount < 3
+and (instance.Position - dropWatchPos).Magnitude < 40 and not isInsideCharacterOrTool(instance) then
+dropWatchCount += 1
+registerGunDrop(instance, "после смерти шерифа")
+return
+end
+if LearnedCoinNames[lowerName] then
+if not LearnedCoins[instance] and not isInsideCharacterOrTool(instance) then
+addLearnedCoin(instance)
+end
+return
+end
+if instance.Size.Magnitude < 5 and not instance.CanCollide and not BAD_PART_NAMES[lowerName] then
+if not isInsideCharacterOrTool(instance) then
+trackBurstCandidate(instance, lowerName)
+end
+end
+end
+​local function forgetWorkspaceInstance(instance)
+if Coins[instance] then
+Coins[instance] = nil
+coinCount = math.max(0, coinCount - 1)
+end
+if LearnedCoins[instance] then
+LearnedCoins[instance] = nil
+learnedCoinCount = math.max(0, learnedCoinCount - 1)
+end
+GunDrops[instance] = nil
+HitboxBackup[instance] = nil
+CoinBlacklist[instance] = nil
+end
+​local function recountCoinPools()
+local validCoins, validLearned = 0, 0
+for part in pairs(Coins) do
+if part.Parent then
+validCoins += 1
+else
+Coins[part] = nil
+end
+end
+for part in pairs(LearnedCoins) do
+if part.Parent then
+validLearned += 1
+else
+LearnedCoins[part] = nil
+end
+end
+coinCount = validCoins
+learnedCoinCount = validLearned
+end
+​local function activeCoinPool()
+if coinCount > 0 then
+return Coins, false
+end
+return LearnedCoins, true
+end
+​local function forgetLearnedCoinName(name)
+LearnedCoinNames[name] = nil
+for i = #Config.LearnedCoinNames, 1, -1 do
+if Config.LearnedCoinNames[i] == name then
+table.remove(Config.LearnedCoinNames, i)
+end
+end
+for part in pairs(LearnedCoins) do
+if string.lower(part.Name) == name then
+forgetWorkspaceInstance(part)
+end
+end
+logMsg("Имя '" .. name .. "' удалено из автообучения монет")
+end
+​trackConnection(Workspace.DescendantAdded:Connect(function(inst)
+pcall(considerWorkspaceInstance, inst)
+end))
+trackConnection(Workspace.DescendantRemoving:Connect(forgetWorkspaceInstance))
+​task.spawn(function()
+local ok, err = pcall(function()
+local scanned = 0
+for _, desc in ipairs(Workspace:GetDescendants()) do
+if not State.Alive then
+return
+end
+if desc:IsA("BasePart") then
+local lowerName = string.lower(desc.Name)
+if isCoinName(lowerName) and not Coins[desc] and not isInsideCharacterOrTool(desc) then
+Coins[desc] = true
+coinCount += 1
+elseif LearnedCoinNames[lowerName] and not LearnedCoins[desc] and not isInsideCharacterOrTool(desc) then
+addLearnedCoin(desc)
+elseif isRealGunDropPart(desc) then
+registerGunDrop(desc, "начальный скан")
+end
+end
+scanned += 1
+if scanned % 1500 == 0 then
+task.wait()
+end
+end
+end)
+if not ok then
+logMsg("Начальный скан Workspace: " .. tostring(err))
+end
+end)
+​--====================================================================
+-- 7. Калибровка баланса сумки (PlayerGui)
+--====================================================================
+local LabelCache = {}
+local LastLabelVals = {}
+local MaxSeenVals = {}
+local LabelVotes = {}
+local LabelNoise = {}
+local CoinNameCache = {}
+​local function parseDigits(text)
+return tonumber((text:gsub("[^%d]", "")))
+end
+​local function parseCounterText(text)
+if typeof(text) ~= "string" or #text == 0 or #text > 40 then
+return nil
+end
+local stripped = text:gsub("<[^>]+>", "")
+local currentStr, maxStr = stripped:match("(%d[%d,])%s/%s*(%d[%d,])")
+if currentStr then
+return parseDigits(currentStr), parseDigits(maxStr)
+end
+local singleStr = stripped:match("^%s%D*(%d[%d,])%D$")
+if singleStr then
+return parseDigits(singleStr), nil
+end
+return nil
+end
+​local function ancestorHasCoinName(label)
+local cached = CoinNameCache[label]
+if cached ~= nil then
+return cached
+end
+local found = false
+local cursor = label
+for _ = 1, 12 do
+if not cursor then
+break
+end
+if isCoinName(string.lower(cursor.Name)) then
+found = true
+break
+end
+cursor = cursor.Parent
+end
+CoinNameCache[label] = found
+return found
+end
+​local function getInstancePath(instance)
+local parts, cursor, depth = {}, instance, 0
+while cursor and cursor ~= game and depth < 8 do
+table.insert(parts, 1, cursor.Name)
+cursor = cursor.Parent
+depth += 1
+end
+return table.concat(parts, ".")
+end
+​local PlayerGuiRef = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 10)
+if PlayerGuiRef then
+trackConnection(PlayerGuiRef.DescendantAdded:Connect(function(inst)
+if inst:IsA("TextLabel") then
+LabelCache[inst] = true
+end
+end))
+task.spawn(function()
+local ok, err = pcall(function()
+local count = 0
+for _, desc in ipairs(PlayerGuiRef:GetDescendants()) do
+if not State.Alive then
+return
+end
+if desc:IsA("TextLabel") then
+LabelCache[desc] = true
+end
+count += 1
+if count % 1000 == 0 then
+task.wait()
+end
+end
+end)
+if not ok then
+logMsg("Индексация PlayerGui: " .. tostring(err))
+end
+end)
+end
+​local function tickBalanceCalibration()
+local now = os.clock()
+for label in pairs(LabelCache) do
+if not label.Parent then
+LabelCache[label] = nil
+LastLabelVals[label], MaxSeenVals[label] = nil, nil
+LabelVotes[label], LabelNoise[label], CoinNameCache[label] = nil, nil, nil
+else
+local current, maxVal = parseCounterText(label.Text)
+if current then
+local previous = LastLabelVals[label]
+if previous and current > previous then
+if (current - previous) <= 5 and (now - lastCollectTime) < 2 then
+LabelVotes[label] = (LabelVotes[label] or 0) + 1
+else
+LabelNoise[label] = (LabelNoise[label] or 0) + 1
+end
+end
+LastLabelVals[label] = current
+MaxSeenVals[label] = maxVal
+else
+LastLabelVals[label], MaxSeenVals[label] = nil, nil
+end
+end
+end
+​local bestLabel, bestScore, bestSource = nil, -math.huge, "-"
+for label, votes in pairs(LabelVotes) do
+if votes >= 2 and LastLabelVals[label] then
+local score = votes * 2
+- (LabelNoise[label] or 0) * 2
++ (MaxSeenVals[label] and 1 or 0)
++ (ancestorHasCoinName(label) and 1 or 0)
+if score > bestScore then
+bestLabel, bestScore, bestSource = label, score, "авто-калибровка"
+end
+end
+end
+​if not bestLabel then
+for label in pairs(MaxSeenVals) do
+if LastLabelVals[label] and ancestorHasCoinName(label) then
+bestLabel, bestSource = label, "подсказка"
+break
+end
+end
+end
+​if bestLabel ~= State.BalLabel then
+State.BalLabel = bestLabel
+if bestLabel then
+logMsg("Метка баланса (" .. bestSource .. "): " .. getInstancePath(bestLabel))
+end
+end
+​if bestLabel then
+State.BalValue = LastLabelVals[bestLabel]
+State.BalMax = MaxSeenVals[bestLabel]
+State.BalSource = bestSource
+if State.BalValue and State.BalValue < State.Baseline then
+State.Baseline = State.BalValue
+end
+else
+State.BalValue, State.BalMax, State.BalSource = nil, nil, "-"
+end
+end
+​task.spawn(function()
+while State.Alive do
+pcall(tickBalanceCalibration)
+task.wait(0.35)
+end
+end)
+​local function resetBalanceCalibration()
+table.clear(LabelVotes)
+table.clear(LabelNoise)
+table.clear(LastLabelVals)
+table.clear(MaxSeenVals)
+State.BalLabel, State.BalValue, State.BalMax, State.BalSource = nil, nil, nil, "-"
+end
+​local function formatBalanceText()
+if State.BalValue then
+local suffix = State.BalMax and ("/" .. State.BalMax) or ""
+return ("%d%s (%s)"):format(State.BalValue, suffix, State.BalSource)
+end
+return "не найден"
+end
+​local function getBalanceCandidates()
+local rows = {}
+for label, val in pairs(LastLabelVals) do
+if label.Parent then
+rows[#rows + 1] = {
+label = label,
+val = val,
+votes = LabelVotes[label] or 0,
+noise = LabelNoise[label] or 0,
+}
+end
+end
+table.sort(rows, function(a, b)
+if a.votes ~= b.votes then
+return a.votes > b.votes
+end
+return a.noise < b.noise
+end)
+local lines = {}
+for i = 1, math.min(8, #rows) do
+local r = rows[i]
+lines[i] = ("%s=%d г:%d ш:%d"):format(r.label.Name, r.val, r.votes, r.noise)
+end
+return lines
+end
+​local function getLeaderstatCoinText()
+local leaderstats = LocalPlayer:FindFirstChild("leaderstats")
+if not leaderstats then
+return "нет"
+end
+for _, child in ipairs(leaderstats:GetChildren()) do
+if child:IsA("ValueBase") and string.find(string.lower(child.Name), "coin", 1, true) then
+return child.Name .. "=" .. tostring(child.Value)
+end
+end
+return "нет"
+end
+​local function isBagFull()
+if State.BagFlag then
+return true
+end
+if State.BalValue then
+if State.BalSource == "подсказка" and State.Collected < 3 then
+return false
+end
+if State.BalMax then
+return State.BalValue >= State.BalMax
+end
+return (State.BalValue - State.Baseline) >= Config.Cap
+end
+return State.Collected >= Config.Cap
+end
+​--====================================================================
+-- 8. Хук ремоутов: автообучение, Remote Spy и AC-фильтр
+--====================================================================
+local RemoteNet = {
+learned = {},
+learnUntil = 0,
+installed = false,
+spyOn = false,
+queue = {},
+counts = {},
+}
+​local COMBAT_HINTS = { "shoot", "stab", "slash", "fire", "attack", "throw", "gun", "knife", "hit", "kill", "damage" }
+local NOISE_HINTS = { "camera", "chat", "mouse", "move", "ping", "log", "analytic", "report", "cursor", "look" }
 local AC_HINTS = { "anticheat", "ac_", "detect", "exploit", "flagged", "ban", "kick", "report", "telemetry", "integrity" }
-
-local function instPath(inst)
-	local parts, cur, n = {}, inst, 0
-	while cur and cur ~= game and n < 8 do
-		table.insert(parts, 1, cur.Name)
-		cur = cur.Parent
-		n += 1
-	end
-	return table.concat(parts, ".")
+​local function isAntiCheatRemote(remote)
+local lowerName = string.lower(remote.Name)
+for _, word in ipairs(AC_HINTS) do
+if string.find(lowerName, word, 1, true) then
+return true
 end
-
-local function isAcRemote(remote)
-	local n = string.lower(remote.Name)
-	for _, w in ipairs(AC_HINTS) do
-		if string.find(n, w, 1, true) then return true end
-	end
-	return false
 end
-
-local function remoteScore(remote)
-	local n = string.lower(remote.Name)
-	for _, w in ipairs(IGNORE) do
-		if string.find(n, w, 1, true) then return 0 end
-	end
-	local score = 1
-	for _, h in ipairs(HINTS) do
-		if string.find(n, h, 1, true) then score = 2; break end
-	end
-	local tool = state.EquippedTool
-	if tool and remote:IsDescendantOf(tool) then score = 3 end
-	return score
+return false
 end
-
-local function onRemoteCall(remote, method, ...)
-	if not state.Alive then return end
-	if Net.spyOn then
-		local key = method .. ":" .. instPath(remote)
-		local c = (Net.counts[key] or 0) + 1
-		Net.counts[key] = c
-		if (c <= 3 or c % 25 == 0) and #Net.queue < 200 then
-			local n = select("#", ...)
-			local types = {}
-			for i = 1, math.min(n, 6) do types[i] = typeof((select(i, ...))) end
-			Net.queue[#Net.queue + 1] = ("%s x%d (%s)"):format(key, c, table.concat(types, ", "))
-		end
-	end
-	local kind = state.Equipped
-	if Config.AutoLearn and kind and os.clock() < Net.learnUntil then
-		local score = remoteScore(remote)
-		if score > 0 then
-			local cur = Net.learned[kind]
-			if not cur or score > cur.score or cur.remote == remote then
-				local packed = table.pack(...)
-				Net.learned[kind] = { remote = remote, method = method, tpl = packed, score = score }
-				if not cur or cur.remote ~= remote then
-					log(("Выучен ремоут %s: %s (%s, %d арг., оценка %d)")
-						:format(kind == "gun" and "выстрела" or "удара", instPath(remote), method, packed.n, score))
-				end
-			end
-		end
-	end
+​local function scoreRemote(remote)
+local lowerName = string.lower(remote.Name)
+for _, word in ipairs(NOISE_HINTS) do
+if string.find(lowerName, word, 1, true) then
+return 0
 end
-
-local function installHook()
-	if Net.installed then return true end
-	if not (Caps.hookmetamethod and Caps.getnamecallmethod and Caps.newcclosure) then
-		log("Хук ремоутов недоступен: остаётся tool:Activate()")
-		return false
-	end
-	local old
-	local ok, err = pcall(function()
-		old = Caps.hookmetamethod(game, "__namecall", Caps.newcclosure(function(self, ...)
-			local method = Caps.getnamecallmethod()
-			local mine = Caps.checkcaller and Caps.checkcaller()
-			if state.Alive and not mine and typeof(self) == "Instance" then
-				if Config.AntiKick and self == lp and (method == "Kick" or method == "kick") then
-					state.BlockedKicks += 1
-					task.defer(safeRejoin, "client_kick")
-					return nil
-				end
-				if Config.AntiCheatGuard and self == TeleportService and (method == "Teleport" or method == "TeleportToPlaceInstance") then
-					state.BlockedAC += 1
-					return nil
-				end
-				if method == "FireServer" or method == "InvokeServer" then
-					ringPush(remoteRing, os.clock())
-					local cn = self.ClassName
-					if Config.AntiCheatGuard and (cn == "RemoteEvent" or cn == "RemoteFunction") and isAcRemote(self) then
-						state.BlockedAC += 1
-						return nil
-					end
-					if cn == "RemoteEvent" or cn == "RemoteFunction" then
-						task.defer(onRemoteCall, self, method, ...)
-					end
-				end
-			end
-			return old(self, ...)
-		end))
-	end)
-	if not ok then
-		log("Хук ремоутов не установлен: " .. tostring(err))
-		return false
-	end
-	Net.installed = true
-	log("Хук ремоутов установлен (обучение + 267/AC фильтр)")
-	return true
 end
-
-local function buildArgs(tpl, targetPlr, targetChar, targetRoot, aimPos)
-	local out = table.create(tpl.n)
-	for i = 1, tpl.n do
-		local v = tpl[i]
-		local t = typeof(v)
-		if t == "Vector3" then
-			out[i] = aimPos
-		elseif t == "CFrame" then
-			out[i] = CFrame.new(aimPos)
-		elseif t == "Instance" then
-			if v:IsA("Player") then
-				out[i] = targetPlr
-			elseif v:IsA("Model") and v:FindFirstChildOfClass("Humanoid") then
-				out[i] = targetChar
-			elseif v:IsA("BasePart") then
-				local own = (lp.Character and v:IsDescendantOf(lp.Character))
-					or (lp:FindFirstChildOfClass("Backpack") and v:IsDescendantOf(lp:FindFirstChildOfClass("Backpack")))
-				if own then
-					out[i] = v
-				else
-					local owner = v:FindFirstAncestorOfClass("Model")
-					if owner and owner:FindFirstChildOfClass("Humanoid") then
-						out[i] = targetChar:FindFirstChild(v.Name) or targetRoot
-					else
-						out[i] = v
-					end
-				end
-			else
-				out[i] = v
-			end
-		else
-			out[i] = v
-		end
-	end
-	return out
+local score = 1
+for _, hint in ipairs(COMBAT_HINTS) do
+if string.find(lowerName, hint, 1, true) then
+score = 2
+break
 end
-
-local function fireLearned(kind, targetPlr, targetChar, targetRoot, aimPos)
-	if not allowRemoteFlood then return false end
-	local L = Net.learned[kind]
-	if not L or not L.remote.Parent then return false end
-	local args = buildArgs(L.tpl, targetPlr, targetChar, targetRoot, aimPos)
-	local n = L.tpl.n
-	local ok, err
-	if L.method == "InvokeServer" then
-		task.spawn(function()
-			pcall(function() L.remote:InvokeServer(table.unpack(args, 1, n)) end)
-		end)
-		return true
-	end
-	ok, err = pcall(function() L.remote:FireServer(table.unpack(args, 1, n)) end)
-	if not ok then
-		log("Выученный ремоут: " .. tostring(err))
-		return false
-	end
-	return true
 end
-
-installHook()
-
-track(UserInputService.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1
-		or input.UserInputType == Enum.UserInputType.Touch then
-		if state.Equipped then Net.learnUntil = os.clock() + 0.7 end
-	end
+local tool = State.EquippedTool
+if tool and remote:IsDescendantOf(tool) then
+score = 3
+end
+return score
+end
+​local function recordRemoteCall(remote, method, ...)
+if not State.Alive then
+return
+end
+if RemoteNet.spyOn then
+local key = method .. ":" .. getInstancePath(remote)
+local count = (RemoteNet.counts[key] or 0) + 1
+RemoteNet.counts[key] = count
+if (count <= 3 or count % 25 == 0) and #RemoteNet.queue < 200 then
+local argCount = select("#", ...)
+local types = {}
+for i = 1, math.min(argCount, 6) do
+types[i] = typeof((select(i, ...)))
+end
+RemoteNet.queue[#RemoteNet.queue + 1] = ("%s x%d (%s)"):format(key, count, table.concat(types, ", "))
+end
+end
+local kind = State.Equipped
+if Config.AutoLearn and kind and os.clock() < RemoteNet.learnUntil then
+local score = scoreRemote(remote)
+if score > 0 then
+local current = RemoteNet.learned[kind]
+if not current or score > current.score or current.remote == remote then
+local packed = table.pack(...)
+RemoteNet.learned[kind] = {
+remote = remote,
+method = method,
+tpl = packed,
+score = score,
+}
+end
+end
+end
+end
+​local function installRemoteHook()
+if RemoteNet.installed then
+return true
+end
+if not (Capabilities.hookmetamethod and Capabilities.getnamecallmethod and Capabilities.newcclosure) then
+return false
+end
+local originalNamecall
+local ok = pcall(function()
+originalNamecall = Capabilities.hookmetamethod(game, "__namecall", Capabilities.newcclosure(function(self, ...)
+local method = Capabilities.getnamecallmethod()
+local fromCaller = Capabilities.checkcaller and Capabilities.checkcaller()
+if State.Alive and not fromCaller and typeof(self) == "Instance" then
+if Config.AntiKick and self == LocalPlayer and (method == "Kick" or method == "kick") then
+State.BlockedKicks += 1
+task.defer(queueSafeRejoin, "client_kick")
+return nil
+end
+if Config.AntiCheatGuard and self == TeleportService
+and (method == "Teleport" or method == "TeleportToPlaceInstance") then
+State.BlockedAC += 1
+return nil
+end
+if method == "FireServer" or method == "InvokeServer" then
+pushRing(RemoteRing, os.clock())
+local className = self.ClassName
+if Config.AntiCheatGuard and (className == "RemoteEvent" or className == "RemoteFunction")
+and isAntiCheatRemote(self) then
+State.BlockedAC += 1
+return nil
+end
+if className == "RemoteEvent" or className == "RemoteFunction" then
+task.defer(recordRemoteCall, self, method, ...)
+end
+end
+end
+return originalNamecall(self, ...)
 end))
-
-task.spawn(function()
-	while state.Alive do
-		local n = 0
-		while #Net.queue > 0 and n < 6 do
-			log("REMOTE " .. table.remove(Net.queue, 1))
-			n += 1
-		end
-		task.wait(0.4)
-	end
 end)
-
----------------------------------------------------------------------
--- Роли
----------------------------------------------------------------------
-local function computeRoles()
-	local newRoles = {}
-	local murderer
-	local gunHolders = {}
-
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if livingChar(plr) then
-			if findTool(plr, "knife") then
-				newRoles[plr] = "Murderer"
-				murderer = murderer or plr
-			end
-		end
-	end
-
-	if not murderer and Config.AutoLearn then
-		local bestV, bestP = 0, nil
-		for plr, v in pairs(killVotes) do
-			if plr.Parent and livingChar(plr) and v > bestV and not findTool(plr, "gun") then
-				bestV, bestP = v, plr
-			end
-		end
-		if bestP then
-			murderer = bestP
-			newRoles[bestP] = "Murderer"
-		end
-	end
-
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if livingChar(plr) and newRoles[plr] ~= "Murderer" then
-			if findTool(plr, "gun") then
-				gunHolders[#gunHolders + 1] = plr
-			else
-				newRoles[plr] = "Innocent"
-			end
-		end
-	end
-
-	if #gunHolders == 0 then
-		noGunSince = noGunSince or os.clock()
-		if os.clock() - noGunSince > 6 then gunOwner = nil end
-	else
-		noGunSince = nil
-		local ownerStillHolds = false
-		for _, plr in ipairs(gunHolders) do
-			if plr == gunOwner then ownerStillHolds = true end
-		end
-		if not ownerStillHolds then gunOwner = gunOwner and gunOwner.Parent and livingChar(gunOwner) and gunOwner or gunHolders[1] end
-		for _, plr in ipairs(gunHolders) do
-			newRoles[plr] = (plr == gunOwner) and "Sheriff" or "Hero"
-		end
-	end
-
-	roles = newRoles
-	state.Murderer = murderer
+if not ok then
+return false
 end
-
-local function murdererInfo()
-	local m = state.Murderer
-	if m and m.Parent then
-		local c, _, r = livingChar(m)
-		if r then return m, c, r end
-	end
-	return nil, nil, nil
+RemoteNet.installed = true
+return true
 end
-
-local function onDeath(plr, root)
-	local pos = root.Position
-	local victimRole = roles[plr]
-	if not Config.AutoLearn then return end
-	if victimRole ~= "Murderer" then
-		for _, p2 in ipairs(Players:GetPlayers()) do
-			if p2 ~= plr then
-				local ch, _, r2 = livingChar(p2)
-				local r2role = roles[p2]
-				if ch and r2role ~= "Sheriff" and r2role ~= "Hero"
-					and (r2.Position - pos).Magnitude < 16 and ch:FindFirstChildOfClass("Tool") then
-					killVotes[p2] = (killVotes[p2] or 0) + 1
-				end
-			end
-		end
-	end
-	if victimRole == "Sheriff" or victimRole == "Hero" then
-		dropWatchUntil = os.clock() + 4
-		dropPos = pos
-		dropWatchCount = 0
-	end
+​local function substituteArguments(template, targetPlayer, targetChar, targetRoot, aimPos)
+local output = table.create(template.n)
+for i = 1, template.n do
+local value = template[i]
+local valueType = typeof(value)
+if valueType == "Vector3" then
+output[i] = aimPos
+elseif valueType == "CFrame" then
+output[i] = CFrame.new(aimPos)
+elseif valueType == "Instance" then
+if value:IsA("Player") then
+output[i] = targetPlayer
+elseif value:IsA("Model") and value:FindFirstChildOfClass("Humanoid") then
+output[i] = targetChar
+elseif value:IsA("BasePart") then
+local owned = (LocalPlayer.Character and value:IsDescendantOf(LocalPlayer.Character))
+or (LocalPlayer:FindFirstChildOfClass("Backpack") and value:IsDescendantOf(LocalPlayer:FindFirstChildOfClass("Backpack")))
+output[i] = owned and value or (targetChar:FindFirstChild(value.Name) or targetRoot)
+else
+output[i] = value
 end
-
-local function watchPlayer(plr)
-	local function hook(char)
-		task.spawn(function()
-			local hum = char:WaitForChild("Humanoid", 10)
-			if not hum then return end
-			hum.Died:Connect(function()
-				local r = char:FindFirstChild("HumanoidRootPart")
-				if r then pcall(onDeath, plr, r) end
-			end)
-		end)
-	end
-	if plr.Character then hook(plr.Character) end
-	track(plr.CharacterAdded:Connect(hook))
+else
+output[i] = value
 end
-
-for _, plr in ipairs(Players:GetPlayers()) do watchPlayer(plr) end
-track(Players.PlayerAdded:Connect(watchPlayer))
-track(Players.PlayerRemoving:Connect(function(plr)
-	killVotes[plr] = nil
-	roles[plr] = nil
+end
+return output
+end
+​local function fireLearnedRemote(kind, targetPlayer, targetChar, targetRoot, aimPos)
+if not AllowRemoteFlood then
+return false
+end
+local entry = RemoteNet.learned[kind]
+if not entry or not entry.remote.Parent then
+return false
+end
+local args = substituteArguments(entry.tpl, targetPlayer, targetChar, targetRoot, aimPos)
+if entry.method == "InvokeServer" then
+task.spawn(function()
+pcall(function()
+entry.remote:InvokeServer(table.unpack(args, 1, entry.tpl.n))
+end)
+end)
+return true
+end
+return pcall(function()
+entry.remote:FireServer(table.unpack(args, 1, entry.tpl.n))
+end)
+end
+​installRemoteHook()
+​trackConnection(UserInputService.InputBegan:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+if State.Equipped then
+RemoteNet.learnUntil = os.clock() + 0.7
+end
+end
 end))
-
-local lastDump = 0
-local function dumpTools(force)
-	if not force and os.clock() - lastDump < 10 then return end
-	lastDump = os.clock()
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= lp then
-			local names = {}
-			local c = plr.Character
-			if c then
-				for _, t in ipairs(c:GetChildren()) do
-					if t:IsA("Tool") then names[#names + 1] = t.Name .. "=" .. toolKind(t) end
-				end
-			end
-			local bp = plr:FindFirstChildOfClass("Backpack")
-			if bp then
-				for _, t in ipairs(bp:GetChildren()) do
-					if t:IsA("Tool") then names[#names + 1] = "bp:" .. t.Name .. "=" .. toolKind(t) end
-				end
-			end
-			log(plr.Name .. " тулзы: " .. (#names > 0 and table.concat(names, ", ") or "не видно")
-				.. " | роль: " .. tostring(roles[plr]) .. " | убийств рядом: " .. tostring(killVotes[plr] or 0))
-		end
-	end
+​task.spawn(function()
+while State.Alive do
+local flushed = 0
+while #RemoteNet.queue > 0 and flushed < 6 do
+logMsg("REMOTE " .. table.remove(RemoteNet.queue, 1))
+flushed += 1
 end
-
-local function resetRound()
-	resetKinematics()
-	restoreGunHitboxes()
-	state.Collected = 0
-	state.BagFlag = false
-	failStreak = 0
-	state.Baseline = state.BalValue or 0
-	gunOwner = nil
-	table.clear(blacklist)
-	table.clear(killVotes)
+task.wait(0.4)
 end
-
-track(lp.CharacterAdded:Connect(resetRound))
-
----------------------------------------------------------------------
--- Noclip и аим
----------------------------------------------------------------------
-local noclipParts, noclipChar, noclipAt = {}, nil, 0
-track(RunService.Stepped:Connect(function()
-	if not Config.Enabled or not Config.Noclip or not state.InRound then return end
-	local char = lp.Character
-	if not char then return end
-	local now = os.clock()
-	if char ~= noclipChar or now - noclipAt > 1 then
-		noclipChar, noclipAt = char, now
-		table.clear(noclipParts)
-		for _, p in ipairs(char:GetDescendants()) do
-			if p:IsA("BasePart") then noclipParts[#noclipParts + 1] = p end
-		end
-	end
-	for _, p in ipairs(noclipParts) do
-		if p.Parent then p.CanCollide = false end
-	end
+end)
+​--====================================================================
+-- 9. Определение ролей и слежка за смертями
+--====================================================================
+local function recomputeRoles()
+local newRoles = {}
+local murderer = nil
+local gunHolders = {}
+​for _, plr in ipairs(Players:GetPlayers()) do
+if getLivingCharacter(plr) and findPlayerTool(plr, "knife") then
+newRoles[plr] = "Murderer"
+murderer = murderer or plr
+end
+end
+​if not murderer and Config.AutoLearn then
+local bestVotes, bestPlayer = 0, nil
+for plr, votes in pairs(KillVotes) do
+if plr.Parent and getLivingCharacter(plr) and votes > bestVotes and not findPlayerTool(plr, "gun") then
+bestVotes, bestPlayer = votes, plr
+end
+end
+if bestPlayer then
+newRoles[bestPlayer] = "Murderer"
+murderer = bestPlayer
+end
+end
+​for _, plr in ipairs(Players:GetPlayers()) do
+if getLivingCharacter(plr) and newRoles[plr] ~= "Murderer" then
+if findPlayerTool(plr, "gun") then
+gunHolders[#gunHolders + 1] = plr
+else
+newRoles[plr] = "Innocent"
+end
+end
+end
+​if #gunHolders == 0 then
+noGunSince = noGunSince or os.clock()
+if (os.clock() - noGunSince) > 6 then
+gunOwner = nil
+end
+else
+noGunSince = nil
+local ownerValid = false
+for _, plr in ipairs(gunHolders) do
+if plr == gunOwner then
+ownerValid = true
+end
+end
+if not ownerValid then
+gunOwner = (gunOwner and gunOwner.Parent and getLivingCharacter(gunOwner)) and gunOwner or gunHolders[1]
+end
+for _, plr in ipairs(gunHolders) do
+newRoles[plr] = (plr == gunOwner) and "Sheriff" or "Hero"
+end
+end
+​Roles = newRoles
+State.Murderer = murderer
+end
+​local function getMurdererInfo()
+local murderer = State.Murderer
+if murderer and murderer.Parent then
+local char, _, root = getLivingCharacter(murderer)
+if root then
+return murderer, char, root
+end
+end
+return nil, nil, nil
+end
+​local function handlePlayerDeath(player, root)
+local position = root.Position
+local role = Roles[player]
+if Config.AutoLearn then
+if role ~= "Murderer" then
+for _, other in ipairs(Players:GetPlayers()) do
+if other ~= player then
+local char, _, otherRoot = getLivingCharacter(other)
+local otherRole = Roles[other]
+if char and otherRole ~= "Sheriff" and otherRole ~= "Hero"
+and (otherRoot.Position - position).Magnitude < 16
+and char:FindFirstChildOfClass("Tool") then
+KillVotes[other] = (KillVotes[other] or 0) + 1
+end
+end
+end
+end
+if role == "Sheriff" or role == "Hero" then
+dropWatchUntil = os.clock() + 4
+dropWatchPos = position
+dropWatchCount = 0
+end
+end
+end
+​local function attachDeathWatcher(player)
+local function onChar(char)
+task.spawn(function()
+local hum = char:WaitForChild("Humanoid", 10)
+if hum then
+hum.Died:Connect(function()
+local root = char:FindFirstChild("HumanoidRootPart")
+if root then
+pcall(handlePlayerDeath, player, root)
+end
+end)
+end
+end)
+end
+if player.Character then
+onChar(player.Character)
+end
+trackConnection(player.CharacterAdded:Connect(onChar))
+end
+​for _, plr in ipairs(Players:GetPlayers()) do
+attachDeathWatcher(plr)
+end
+trackConnection(Players.PlayerAdded:Connect(attachDeathWatcher))
+trackConnection(Players.PlayerRemoving:Connect(function(plr)
+KillVotes[plr] = nil
+Roles[plr] = nil
 end))
-
-local aimBound = pcall(function()
-	RunService:BindToRenderStep("AeroMM2Aim", Enum.RenderPriority.Camera.Value + 1, function()
-		local p = state.AimPoint
-		if not p then return end
-		local cam = Workspace.CurrentCamera
-		if cam then cam.CFrame = CFrame.lookAt(cam.CFrame.Position, p) end
-	end)
+​local lastDumpTime = 0
+local function dumpPlayerTools(force)
+if not force and (os.clock() - lastDumpTime) < 10 then
+return
+end
+lastDumpTime = os.clock()
+for _, plr in ipairs(Players:GetPlayers()) do
+if plr ~= LocalPlayer then
+local names = {}
+if plr.Character then
+for _, t in ipairs(plr.Character:GetChildren()) do
+if t:IsA("Tool") then
+names[#names + 1] = t.Name .. "=" .. classifyTool(t)
+end
+end
+end
+local bp = plr:FindFirstChildOfClass("Backpack")
+if bp then
+for _, t in ipairs(bp:GetChildren()) do
+if t:IsA("Tool") then
+names[#names + 1] = "bp:" .. t.Name .. "=" .. classifyTool(t)
+end
+end
+end
+logMsg(plr.Name .. " тулзы: " .. (#names > 0 and table.concat(names, ", ") or "нет") .. " | роль: " .. tostring(Roles[plr]))
+end
+end
+end
+​local function resetRoundState()
+resetKinematics()
+restoreAllGunHitboxes()
+State.Collected = 0
+State.BagFlag = false
+failStreak = 0
+State.Baseline = State.BalValue or 0
+gunOwner = nil
+table.clear(CoinBlacklist)
+table.clear(KillVotes)
+end
+trackConnection(LocalPlayer.CharacterAdded:Connect(resetRoundState))
+​--====================================================================
+-- 10. Анти-флинг, Noclip и Wallbang Aim
+--====================================================================
+local noclipCache = { parts = {}, char = nil, refreshedAt = 0 }
+​trackConnection(RunService.Stepped:Connect(function()
+local char = LocalPlayer.Character
+if not char then
+return
+end
+local root = char:FindFirstChild("HumanoidRootPart")
+if Config.AntiFling and root then
+if root.AssemblyLinearVelocity.Magnitude > Config.FlingVelocityThreshold then
+root.AssemblyLinearVelocity = Vector3.zero
+root.AssemblyAngularVelocity = Vector3.zero
+end
+for _, plr in ipairs(Players:GetPlayers()) do
+if plr ~= LocalPlayer and plr.Character then
+for _, part in ipairs(plr.Character:GetDescendants()) do
+if part:IsA("BasePart") and part.CanCollide then
+part.CanCollide = false
+end
+end
+end
+end
+end
+​if not Config.Enabled or not State.InRound or not (Config.Noclip or Config.AntiFling) then
+return
+end
+local now = os.clock()
+if char ~= noclipCache.char or (now - noclipCache.refreshedAt) > 1 then
+noclipCache.char = char
+noclipCache.refreshedAt = now
+table.clear(noclipCache.parts)
+for _, desc in ipairs(char:GetDescendants()) do
+if desc:IsA("BasePart") then
+noclipCache.parts[#noclipCache.parts + 1] = desc
+end
+end
+end
+for _, part in ipairs(noclipCache.parts) do
+if part.Parent then
+part.CanCollide = false
+end
+end
+end))
+​local aimBound = pcall(function()
+RunService:BindToRenderStep("Synt4xAim", Enum.RenderPriority.Camera.Value + 1, function()
+local point = State.AimPoint
+if not point then
+return
+end
+local camera = Workspace.CurrentCamera
+if camera then
+camera.CFrame = CFrame.lookAt(camera.CFrame.Position, point)
+end
+end)
 end)
 if aimBound then
-	onCleanup(function() pcall(function() RunService:UnbindFromRenderStep("AeroMM2Aim") end) end)
-else
-	log("Аим не подключён: BindToRenderStep недоступен")
-end
-
-local vimWarned = false
-local function useTool(tool)
-	Net.learnUntil = os.clock() + 0.7
-	pcall(function() tool:Activate() end)
-	if VIM and allowRemoteFlood then
-		local ok = pcall(function()
-			local c = Workspace.CurrentCamera.ViewportSize / 2
-			VIM:SendMouseButtonEvent(c.X, c.Y, 0, true, game, 0)
-			VIM:SendMouseButtonEvent(c.X, c.Y, 0, false, game, 0)
-		end)
-		if not ok and not vimWarned then
-			vimWarned = true
-			log("VirtualInputManager недоступен, остаётся только tool:Activate()")
-		end
-	end
-end
-
----------------------------------------------------------------------
--- Движение и сбор
----------------------------------------------------------------------
-local touchErrLogged = false
-local function touchPart(root, part)
-	if not Caps.firetouchinterest or not allowTouchInterest then return end
-	local now = os.clock()
-	if now - lastTouchAt < 0.08 then return end
-	lastTouchAt = now
-	ringPush(touchRing, now)
-	local ok, err = pcall(function()
-		Caps.firetouchinterest(root, part, 0)
-		task.wait(0.03)
-		Caps.firetouchinterest(root, part, 1)
-	end)
-	if not ok and not touchErrLogged then
-		touchErrLogged = true
-		log("firetouchinterest: " .. tostring(err))
-	end
-end
-
-local function moveTo(root, targetPos, target, maxTime, boost, abort)
-	local t0 = os.clock()
-	local rot = root.CFrame - root.CFrame.Position
-	while state.Alive and Config.Enabled and os.clock() - t0 < maxTime do
-		local dt = task.wait()
-		if not root.Parent then return false, "dead" end
-		if target and not target.Parent then return true, "reached" end
-		if abort and abort() then return false, "abort" end
-		local delta = targetPos - root.Position
-		local d = delta.Magnitude
-		if d <= 1.5 then return true, "reached" end
-		local capSpd = Config.SafeMode267 and 48 or 160
-		local stepLen = math.min(math.min(Config.Speed, capSpd) * math.min(boost, 1.35) * dt, d)
-		local nextPos = root.Position + delta.Unit * stepLen
-		local now = os.clock()
-		if lastMovePos and lastMoveAt and (now - lastMoveAt) > 0.02 then
-			local v = (nextPos - lastMovePos).Magnitude / (now - lastMoveAt)
-			if v > 120 and Config.SafeMode267 then tripSafeGuard("speed_spike_" .. math.floor(v), 15) end
-		end
-		lastMovePos, lastMoveAt = nextPos, now
-		root.CFrame = CFrame.new(nextPos) * rot
-		root.AssemblyLinearVelocity = Vector3.zero
-		root.AssemblyAngularVelocity = Vector3.zero
-	end
-	return false, "timeout"
-end
-
-local function pickCoin(rootPos, mRoot)
-	local set = coinSet()
-	local candidates = {}
-	local now = os.clock()
-	for part in pairs(set) do
-		if not part.Parent then
-			forgetInstance(part)
-		else
-			local skipUntil = blacklist[part]
-			if not skipUntil or now >= skipUntil then
-				local pos = part.Position
-				local safe = true
-				if mRoot then
-					if (pos - mRoot.Position).Magnitude < Config.EvadeDist
-						or distToSegment(mRoot.Position, rootPos, pos) < Config.PanicDist then
-						safe = false
-					end
-				end
-				if safe then
-					candidates[#candidates + 1] = { part = part, pos = pos, dist = (pos - rootPos).Magnitude }
-				end
-			end
-		end
-	end
-	if #candidates == 0 then return nil end
-	table.sort(candidates, function(a, b) return a.dist < b.dist end)
-	if not Config.ClusterFarm then return candidates[1].part end
-	local best, bestScore, limit = nil, -math.huge, math.min(#candidates, 36)
-	for i = 1, limit do
-		local c, neighbors = candidates[i], 0
-		for j = 1, limit do
-			if i ~= j and (candidates[j].pos - c.pos).Magnitude < 16 then neighbors += 1 end
-		end
-		local bonus = mRoot and math.clamp(((c.pos - mRoot.Position).Magnitude - Config.EvadeDist) * 0.4, 0, 25) or 0
-		local score = neighbors * 14 + bonus - c.dist * 0.85
-		if score > bestScore then best, bestScore = c.part, score end
-	end
-	return best
-end
-
-local function finishCoin(root, coin, coinPos)
-	local wasLearned = learnedCoins[coin] == true
-	local coinName = string.lower(coin.Name)
-	if coin.Parent then touchPart(root, coin) end
-	task.wait(0.12)
-	if not coin.Parent then
-		if (root.Position - coinPos).Magnitude < 10 then
-			state.Collected += 1
-			state.Total += 1
-			lastCollectAt = os.clock()
-			failStreak = 0
-		end
-	else
-		blacklist[coin] = os.clock() + 4
-		failStreak += 1
-		if failStreak >= Config.FailLimit then
-			if wasLearned and state.Total < 3 then
-				forgetLearnedName(coinName)
-				failStreak = 0
-			elseif state.Collected >= 3 then
-				state.BagFlag = true
-				log("Сумка считается полной: " .. failStreak .. " неудачных сборов подряд")
-			else
-				failStreak = 0
-			end
-		end
-	end
-end
-
----------------------------------------------------------------------
--- Уход от убийцы
----------------------------------------------------------------------
-local lastFlee = 0
-
-local function fleePoint(root, mRoot)
-	local origin = root.Position
-	local best, bestScore
-	for i = 0, 7 do
-		local ang = math.rad(i * 45)
-		local cand = origin + Vector3.new(math.cos(ang), 0, math.sin(ang)) * 35
-		local ground = groundAt(cand)
-		if ground and math.abs(ground.Y - origin.Y) < 25 then
-			local score = (ground - mRoot.Position).Magnitude
-			if not bestScore or score > bestScore then best, bestScore = ground, score end
-		end
-	end
-	if best then return best + Vector3.new(0, 3, 0) end
-	return nil
-end
-
-local function farthestPlayerPoint(mRoot)
-	local best, bestDist
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= lp then
-			local _, _, r = livingChar(plr)
-			if r then
-				local d = (r.Position - mRoot.Position).Magnitude
-				if not bestDist or d > bestDist then best, bestDist = r, d end
-			end
-		end
-	end
-	if best and bestDist > Config.EvadeDist then
-		return best.Position + Vector3.new(0, 3, 0)
-	end
-	return nil
-end
-
-local function fleeTarget(root, mRoot)
-	if Config.FarmCoins and not isBagFull() then
-		local c = pickCoin(root.Position, mRoot)
-		if c then return c.Position, c end
-	end
-	local p = fleePoint(root, mRoot)
-	if p then return p, nil end
-	p = farthestPlayerPoint(mRoot)
-	if p then return p, nil end
-	local away = root.Position - mRoot.Position
-	local flat = Vector3.new(away.X, 0, away.Z)
-	if flat.Magnitude < 0.1 then flat = Vector3.new(1, 0, 0) end
-	return root.Position + flat.Unit * 40, nil
-end
-
-local function evade(root, mRoot)
-	local pos, coin = fleeTarget(root, mRoot)
-	local dist = (root.Position - mRoot.Position).Magnitude
-	if dist < Config.PanicDist and allowPanicTp and os.clock() - lastFlee > 1.2 then
-		lastFlee = os.clock()
-		tripSafeGuard("panic_tp", 15)
-		resetKinematics()
-		root.CFrame = CFrame.new(pos)
-		root.AssemblyLinearVelocity = Vector3.zero
-		if coin then finishCoin(root, coin, pos) end
-		return
-	end
-	local reached = moveTo(root, pos, coin, 0.5, 1.35, nil)
-	if reached and coin then finishCoin(root, coin, pos) end
-end
-
----------------------------------------------------------------------
--- Бой и умный Auto Grab Gun
----------------------------------------------------------------------
-local lastShot = 0
-local function attack(root, hum, tool, kind, targetPlr, targetChar, targetRoot)
-	if tool.Parent ~= lp.Character then
-		pcall(function() hum:EquipTool(tool) end)
-		task.wait(0.05)
-	end
-	state.Equipped = kind
-	state.EquippedTool = tool
-	resetKinematics()
-	root.CFrame = targetRoot.CFrame * CFrame.new(0, 0, Config.BehindOffset)
-	root.AssemblyLinearVelocity = Vector3.zero
-	local lead = (kind == "gun") and (targetRoot.AssemblyLinearVelocity * 0.08) or Vector3.zero
-	local aimPos = targetRoot.Position + lead
-	state.AimPoint = aimPos
-	task.wait(0.06)
-	if os.clock() - lastShot > 0.18 then
-		lastShot = os.clock()
-		state.Shots += 1
-		local used = false
-		if Config.UseLearned then
-			used = fireLearned(kind, targetPlr, targetChar, targetRoot, aimPos)
-		end
-		if not used then useTool(tool) end
-	end
-end
-
-local function nearestTarget(fromPos)
-	local bp, bc, br, bd
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= lp then
-			local c, _, r = livingChar(plr)
-			if r then
-				local d = (r.Position - fromPos).Magnitude
-				if not bd or d < bd then bp, bc, br, bd = plr, c, r, d end
-			end
-		end
-	end
-	return bp, bc, br
-end
-
-local function grabGun(root)
-	if not state.InRound then return false end
-	local best, bestDist, now = nil, nil, os.clock()
-	for part, t in pairs(gunDrops) do
-		if not isRealGunDropPart(part) or (typeof(t) == "number" and now - t > 35) then
-			gunDrops[part] = nil
-			hitboxBackup[part] = nil
-		else
-			applyGunHitbox(part)
-			local d = (part.Position - root.Position).Magnitude
-			if not bestDist or d < bestDist then best, bestDist = part, d end
-		end
-	end
-	if not best then return false end
-	local _, _, mRoot = murdererInfo()
-	if mRoot and (mRoot.Position - best.Position).Magnitude < 15 then return false end
-	state.Status = "Беру выпавшую пушку"
-	touchPart(root, best)
-	moveTo(root, best.Position, best, 3.5, 1.35, function() return not state.InRound or not isRealGunDropPart(best) end)
-	if isRealGunDropPart(best) then
-		touchPart(root, best)
-		if Caps.fireproximityprompt and allowTouchInterest then
-			local pp = best:FindFirstChildOfClass("ProximityPrompt")
-				or (best.Parent and best.Parent:FindFirstChildOfClass("ProximityPrompt"))
-			if pp then pcall(Caps.fireproximityprompt, pp) end
-		end
-	end
-	task.wait(0.12)
-	return true
-end
-
----------------------------------------------------------------------
--- ESP
----------------------------------------------------------------------
-local ROLE_COLORS = {
-	Murderer = Color3.fromRGB(255, 60, 60),
-	Sheriff = Color3.fromRGB(60, 140, 255),
-	Hero = Color3.fromRGB(255, 200, 50),
-	Innocent = Color3.fromRGB(80, 220, 110),
-}
-
-local esp = {}
-local DrawingLib = getGlobal("Drawing")
-local drawingOk = false
+onCleanup(function()
 pcall(function()
-	drawingOk = typeof(DrawingLib) == "table" and typeof(DrawingLib.new) == "function"
+RunService:UnbindFromRenderStep("Synt4xAim")
 end)
-
-local function destroyEsp(plr)
-	local e = esp[plr]
-	if not e then return end
-	pcall(function() e.hl:Destroy() end)
-	pcall(function() e.bb:Destroy() end)
-	if e.line then pcall(function() e.line:Remove() end) end
-	esp[plr] = nil
+end)
 end
-
-local function destroyAllEsp()
-	for plr in pairs(esp) do destroyEsp(plr) end
+​local function triggerToolAction(tool)
+RemoteNet.learnUntil = os.clock() + 0.7
+pcall(function()
+tool:Activate()
+end)
+if VirtualInputManager and AllowRemoteFlood then
+pcall(function()
+local center = Workspace.CurrentCamera.ViewportSize / 2
+VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, true, game, 0)
+VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, false, game, 0)
+end)
+end
+end
+​--====================================================================
+-- 11. Движение, сбор монет, уход от мардера и Auto Grab Gun
+--====================================================================
+local function touchPartSafely(root, part)
+if not Capabilities.firetouchinterest or not AllowTouchInterest then
+return
+end
+local now = os.clock()
+if (now - lastTouchTime) < 0.08 then
+return
+end
+lastTouchTime = now
+pushRing(TouchRing, now)
+pcall(function()
+Capabilities.firetouchinterest(root, part, 0)
+task.wait(0.03)
+Capabilities.firetouchinterest(root, part, 1)
+end)
+end
+​local function moveCharacterTo(root, targetPos, targetInstance, maxDuration, boostFactor, shouldAbort)
+local startTime = os.clock()
+local orientation = root.CFrame - root.CFrame.Position
+while State.Alive and Config.Enabled and State.InRound and (os.clock() - startTime) < maxDuration do
+local dt = task.wait()
+if not root.Parent then
+return false, "dead"
+end
+if targetInstance and not targetInstance.Parent then
+return true, "reached"
+end
+if shouldAbort and shouldAbort() then
+return false, "abort"
+end
+local delta = targetPos - root.Position
+local distance = delta.Magnitude
+if distance <= 1.5 then
+return true, "reached"
+end
+local speedCap = Config.SafeMode267 and Config.SafeSpeedCap or Config.UnsafeSpeedCap
+local stepDistance = math.min(math.min(Config.Speed, speedCap) * math.min(boostFactor, 1.35) * dt, distance)
+local nextPos = root.Position + delta.Unit * stepDistance
+local now = os.clock()
+if lastMovePos and lastMoveTime and (now - lastMoveTime) > 0.02 then
+local velocity = (nextPos - lastMovePos).Magnitude / (now - lastMoveTime)
+if velocity > 120 and Config.SafeMode267 then
+triggerSafeGuard("speed_spike_" .. math.floor(velocity), 15)
+end
+end
+lastMovePos, lastMoveTime = nextPos, now
+root.CFrame = CFrame.new(nextPos) * orientation
+root.AssemblyLinearVelocity = Vector3.zero
+root.AssemblyAngularVelocity = Vector3.zero
+end
+return false, "timeout"
+end
+​local function selectCoinTarget(rootPos, murdererRoot)
+local pool = activeCoinPool()
+local candidates = {}
+local now = os.clock()
+​for part in pairs(pool) do
+if not part.Parent then
+forgetWorkspaceInstance(part)
+else
+local blockedUntil = CoinBlacklist[part]
+if not blockedUntil or now >= blockedUntil then
+local pos = part.Position
+local unsafe = false
+if murdererRoot then
+if (pos - murdererRoot.Position).Magnitude < Config.EvadeDist
+or distanceToSegment(murdererRoot.Position, rootPos, pos) < Config.PanicDist then
+unsafe = true
+end
+end
+if not unsafe then
+candidates[#candidates + 1] = {
+part = part,
+pos = pos,
+dist = (pos - rootPos).Magnitude,
+}
+end
+end
+end
+end
+​if #candidates == 0 then
+return nil
+end
+table.sort(candidates, function(a, b)
+return a.dist < b.dist
+end)
+if not Config.ClusterFarm then
+return candidates[1].part
+end
+​local bestPart, bestScore = nil, -math.huge
+local limit = math.min(#candidates, 36)
+for i = 1, limit do
+local candidate = candidates[i]
+local neighbors = 0
+for j = 1, limit do
+if i ~= j and (candidates[j].pos - candidate.pos).Magnitude < Config.ClusterRadius then
+neighbors += 1
+end
+end
+local threatBonus = murdererRoot
+and math.clamp(((candidate.pos - murdererRoot.Position).Magnitude - Config.EvadeDist) * 0.4, 0, 25)
+or 0
+local score = neighbors * 14 + threatBonus - candidate.dist * 0.85
+if score > bestScore then
+bestPart, bestScore = candidate.part, score
+end
+end
+return bestPart
+end
+​local function finalizeCoinPickup(root, coin, coinPos)
+local wasLearned = LearnedCoins[coin] == true
+local lowerName = string.lower(coin.Name)
+if coin.Parent then
+touchPartSafely(root, coin)
+end
+task.wait(0.12)
+if not coin.Parent then
+if (root.Position - coinPos).Magnitude < 10 then
+State.Collected += 1
+State.Total += 1
+lastCollectTime = os.clock()
+failStreak = 0
+end
+else
+CoinBlacklist[coin] = os.clock() + Config.CoinBlacklistSeconds
+failStreak += 1
+if failStreak >= Config.FailLimit then
+if wasLearned and State.Total < 3 then
+forgetLearnedCoinName(lowerName)
+failStreak = 0
+elseif State.Collected >= 3 then
+State.BagFlag = true
+else
+failStreak = 0
+end
+end
+end
+end
+​local lastFleeTime = 0
+​local function computeEscapePoint(root, murdererRoot)
+local origin = root.Position
+local bestGround, bestScore = nil, nil
+local stepAngle = 360 / math.max(Config.FleeScanDirections, 8)
+for i = 0, Config.FleeScanDirections - 1 do
+local angle = math.rad(i * stepAngle)
+local candidate = origin + Vector3.new(math.cos(angle), 0, math.sin(angle)) * Config.FleeRadius
+local ground = findGroundBelow(candidate)
+if ground and math.abs(ground.Y - origin.Y) < 25 then
+local score = (ground - murdererRoot.Position).Magnitude + (ground - origin).Magnitude * 0.25
+if not bestScore or score > bestScore then
+bestGround, bestScore = ground, score
+end
+end
+end
+return bestGround and (bestGround + Vector3.new(0, 3, 0)) or nil
+end
+​local function evadeMurderer(root, murdererRoot)
+local targetPos, targetCoin = nil, nil
+if Config.FarmCoins and not isBagFull() then
+targetCoin = selectCoinTarget(root.Position, murdererRoot)
+if targetCoin then
+targetPos = targetCoin.Position
+end
+end
+if not targetPos then
+targetPos = computeEscapePoint(root, murdererRoot)
+end
+if not targetPos then
+local away = root.Position - murdererRoot.Position
+local flat = Vector3.new(away.X, 0, away.Z)
+if flat.Magnitude < 0.1 then
+flat = Vector3.new(1, 0, 0)
+end
+targetPos = root.Position + flat.Unit * 42
+end
+​local dist = (root.Position - murdererRoot.Position).Magnitude
+if dist < Config.PanicDist and AllowPanicTeleport and (os.clock() - lastFleeTime) > 1.2 then
+lastFleeTime = os.clock()
+triggerSafeGuard("panic_tp", 15)
+resetKinematics()
+root.CFrame = CFrame.new(targetPos)
+root.AssemblyLinearVelocity = Vector3.zero
+if targetCoin then
+finalizeCoinPickup(root, targetCoin, targetPos)
+end
+return
+end
+​local reached = moveCharacterTo(root, targetPos, targetCoin, 0.5, 1.35, nil)
+if reached and targetCoin then
+finalizeCoinPickup(root, targetCoin, targetPos)
+end
+end
+​local lastShotTime = 0
+​local function attackTarget(root, humanoid, tool, weaponKind, targetPlayer, targetChar, targetRoot)
+if tool.Parent ~= LocalPlayer.Character then
+pcall(function()
+humanoid:EquipTool(tool)
+end)
+task.wait(0.05)
+end
+State.Equipped, State.EquippedTool = weaponKind, tool
+​local head = targetChar and targetChar:FindFirstChild("Head")
+local anchor = (Config.WallbangAim and head and head.Position) or targetRoot.Position
+local lead = (weaponKind == "gun") and (targetRoot.AssemblyLinearVelocity * Config.AimPredictionFactor) or Vector3.zero
+local aimPos = anchor + lead
+State.AimPoint = aimPos
+​if weaponKind == "knife" then
+resetKinematics()
+root.CFrame = targetRoot.CFrame * CFrame.new(0, 0, Config.KnifeBehindOffset)
+root.AssemblyLinearVelocity = Vector3.zero
+end
+​task.wait(0.05)
+if (os.clock() - lastShotTime) > 0.16 then
+lastShotTime = os.clock()
+State.Shots += 1
+local sent = false
+if Config.UseLearned then
+sent = fireLearnedRemote(weaponKind, targetPlayer, targetChar, targetRoot, aimPos)
+end
+if not sent then
+triggerToolAction(tool)
+end
+end
+end
+​local function findNearestTarget(fromPos)
+local bestPlayer, bestChar, bestRoot, bestDist
+for _, plr in ipairs(Players:GetPlayers()) do
+if plr ~= LocalPlayer then
+local char, _, root = getLivingCharacter(plr)
+if root then
+local dist = (root.Position - fromPos).Magnitude
+if not bestDist or dist < bestDist then
+bestPlayer, bestChar, bestRoot, bestDist = plr, char, root, dist
+end
+end
+end
+end
+return bestPlayer, bestChar, bestRoot
+end
+​local function grabDroppedGun(root)
+if not State.InRound then
+return false
+end
+local bestPart, bestDist, now = nil, nil, os.clock()
+for part, addedAt in pairs(GunDrops) do
+if not isRealGunDropPart(part) or (typeof(addedAt) == "number" and (now - addedAt) > Config.GunDropMaxAge) then
+GunDrops[part] = nil
+HitboxBackup[part] = nil
+else
+applyGunHitbox(part)
+local dist = (part.Position - root.Position).Magnitude
+if not bestDist or dist < bestDist then
+bestPart, bestDist = part, dist
+end
+end
+end
+if not bestPart then
+return false
+end
+local _, _, murdererRoot = getMurdererInfo()
+if murdererRoot and (murdererRoot.Position - bestPart.Position).Magnitude < Config.GunSafeDistanceFromMurderer then
+return false
+end
+State.Status = "Беру выпавшую пушку"
+touchPartSafely(root, bestPart)
+moveCharacterTo(root, bestPart.Position, bestPart, 3.5, 1.35, function()
+return not State.InRound or not isRealGunDropPart(bestPart)
+end)
+if isRealGunDropPart(bestPart) then
+touchPartSafely(root, bestPart)
+if Capabilities.fireproximityprompt and AllowTouchInterest then
+local prompt = bestPart:FindFirstChildOfClass("ProximityPrompt")
+or (bestPart.Parent and bestPart.Parent:FindFirstChildOfClass("ProximityPrompt"))
+if prompt then
+pcall(Capabilities.fireproximityprompt, prompt)
+end
+end
+end
+State.GunGrabs += 1
+task.wait(0.12)
+return true
+end
+​--====================================================================
+-- 12. ESP и отрисовка трассеров
+--====================================================================
+local ROLE_COLORS = {
+Murderer = Color3.fromRGB(255, 60, 60),
+Sheriff = Color3.fromRGB(60, 140, 255),
+Hero = Color3.fromRGB(255, 200, 50),
+Innocent = Color3.fromRGB(178, 75, 255),
+}
+​local EspEntries = {}
+local drawingAvailable = typeof(Capabilities.Drawing) == "table" and typeof(Capabilities.Drawing.new) == "function"
+​local function destroyEspEntry(player)
+local entry = EspEntries[player]
+if not entry then
+return
+end
+pcall(function() entry.highlight:Destroy() end)
+pcall(function() entry.billboard:Destroy() end)
+if entry.tracer then
+pcall(function() entry.tracer:Remove() end)
+end
+EspEntries[player] = nil
+end
+​local function destroyAllEsp()
+for player in pairs(EspEntries) do
+destroyEspEntry(player)
+end
 end
 onCleanup(destroyAllEsp)
-
-local function updateEsp(plr, role, char, theirRoot, myRoot)
-	if not espFolder then return end
-	local e = esp[plr]
-	if e and e.char ~= char then
-		destroyEsp(plr)
-		e = nil
-	end
-	if not e then
-		local head = char:FindFirstChild("Head") or theirRoot
-		local hl = Instance.new("Highlight")
-		hl.Adornee = char
-		hl.FillTransparency = 0.6
-		hl.OutlineTransparency = 0
-		hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-		hl.Parent = espFolder
-
-		local bb = Instance.new("BillboardGui")
-		bb.Adornee = head
-		bb.Size = UDim2.fromOffset(220, 30)
-		bb.StudsOffset = Vector3.new(0, 3, 0)
-		bb.AlwaysOnTop = true
-		bb.Parent = espFolder
-
-		local label = Instance.new("TextLabel")
-		label.Size = UDim2.fromScale(1, 1)
-		label.BackgroundTransparency = 1
-		label.Font = Enum.Font.GothamBold
-		label.TextSize = 14
-		label.TextStrokeTransparency = 0
-		label.Parent = bb
-
-		e = { char = char, root = theirRoot, hl = hl, bb = bb, label = label, role = nil }
-		esp[plr] = e
-	end
-	e.root = theirRoot
-	if e.role ~= role then
-		e.role = role
-		local color = ROLE_COLORS[role] or Color3.new(1, 1, 1)
-		e.hl.FillColor = color
-		e.hl.OutlineColor = color
-		e.label.TextColor3 = color
-	end
-	e.bb.Enabled = Config.ESPNames
-	local text = (role == "Innocent") and "Innocent" or (plr.Name .. " [" .. role .. "]")
-	if Config.ShowDist and myRoot then
-		text = text .. " " .. math.floor((theirRoot.Position - myRoot.Position).Magnitude) .. "m"
-	end
-	e.label.Text = text
+​local function syncEspEntry(player, role, character, theirRoot, myRoot)
+if not EspFolder then
+return
 end
-
-local tracersShown = false
-track(RunService.RenderStepped:Connect(function()
-	local active = drawingOk and Config.Enabled and Config.ESP and Config.Tracers
-	if not active then
-		if tracersShown then
-			tracersShown = false
-			for _, e in pairs(esp) do
-				if e.line then pcall(function() e.line.Visible = false end) end
-			end
-		end
-		return
-	end
-	local cam = Workspace.CurrentCamera
-	if not cam then return end
-	tracersShown = true
-	local vs = cam.ViewportSize
-	for _, e in pairs(esp) do
-		local line = e.line
-		if not line then
-			local ok, l = pcall(function()
-				local ln = DrawingLib.new("Line")
-				ln.Thickness = 1.5
-				return ln
-			end)
-			if ok then
-				e.line = l
-				line = l
-			end
-		end
-		if line then
-			if e.root and e.root.Parent then
-				local v, onScreen = cam:WorldToViewportPoint(e.root.Position)
-				pcall(function()
-					line.Visible = onScreen
-					if onScreen then
-						line.From = Vector2.new(vs.X / 2, vs.Y)
-						line.To = Vector2.new(v.X, v.Y)
-						line.Color = ROLE_COLORS[e.role] or Color3.new(1, 1, 1)
-					end
-				end)
-			else
-				pcall(function() line.Visible = false end)
-			end
-		end
-	end
-end))
-
-local function updateEquipped()
-	local char = lp.Character
-	local kind, tool
-	if char then
-		for _, t in ipairs(char:GetChildren()) do
-			if t:IsA("Tool") then
-				local k = toolKind(t)
-				if k ~= "other" then
-					kind, tool = k, t
-					break
-				end
-			end
-		end
-	end
-	state.Equipped, state.EquippedTool = kind, tool
+local entry = EspEntries[player]
+if entry and entry.character ~= character then
+destroyEspEntry(player)
+entry = nil
 end
-
-local function scan()
-	computeRoles()
-	detectRoundState()
-	updateEquipped()
-	local seen = {}
-	if Config.Enabled and Config.ESP then
-		local myRoot = getRoot()
-		for _, plr in ipairs(Players:GetPlayers()) do
-			if plr ~= lp then
-				local char, _, theirRoot = livingChar(plr)
-				local role = roles[plr]
-				if char and role then
-					updateEsp(plr, role, char, theirRoot, myRoot)
-					seen[plr] = true
-				end
-			end
-		end
-	end
-	for plr in pairs(esp) do
-		if not seen[plr] then destroyEsp(plr) end
-	end
-end
-
-task.spawn(function()
-	while state.Alive do
-		local ok, err = pcall(scan)
-		if not ok then log("Сканер ролей: " .. tostring(err)) end
-		task.wait(0.2)
-	end
-end)
-
----------------------------------------------------------------------
--- Основной цикл AUTO FARM + телеметрия 267
----------------------------------------------------------------------
-local function engage(root, hum, gun, label)
-	local mPlr, mChar, mRoot = murdererInfo()
-	if not mRoot then return false end
-	state.Status = label .. mPlr.Name
-	attack(root, hum, gun, "gun", mPlr, mChar, mRoot)
-	task.wait(0.15)
-	return true
-end
-
-local function step()
-	state.AimPoint = nil
-	local root, _, hum = getRoot()
-	if not root then
-		state.Status = "Нет персонажа"
-		task.wait(0.5)
-		return
-	end
-
-	if not detectRoundState() then
-		state.Status = "Лобби (" .. state.RoundReason .. ")"
-		task.wait(0.5)
-		return
-	end
-
-	local totalCoins = coinCount + learnedCount
-	if totalCoins <= 0 then
-		emptySince = emptySince or os.clock()
-	else
-		emptySince = nil
-	end
-	if emptySince and os.clock() - emptySince > 8 and (state.Collected > 0 or state.BagFlag) then
-		state.Rounds += 1
-		resetRound()
-	end
-
-	local role = roles[lp] or "Innocent"
-	state.Role = role
-	local gun = (role == "Sheriff" or role == "Hero") and findTool(lp, "gun") or nil
-	local knife = role == "Murderer" and findTool(lp, "knife") or nil
-	local _, _, mRoot = murdererInfo()
-	local mDist = mRoot and (root.Position - mRoot.Position).Magnitude or math.huge
-
-	if gun and mRoot and ((role == "Hero" and Config.HeroInstant)
-		or (Config.Opportunistic and mDist < Config.EvadeDist)) then
-		if engage(root, hum, gun, role == "Hero" and "Герой: стреляю в " or "Шериф: убийца рядом, стреляю в ") then
-			return
-		end
-	end
-
-	if Config.GrabGun and role ~= "Murderer" and next(gunDrops) ~= nil then
-		if grabGun(root) then return end
-	end
-
-	local evadeRoot = (Config.Evade and mRoot and not knife) and mRoot or nil
-	local threat = evadeRoot ~= nil and mDist < Config.EvadeDist
-
-	local full = isBagFull()
-	local ready = Config.EndRound
-		and (full or (emptySince ~= nil and os.clock() - emptySince > 3))
-
-	if ready then
-		if gun then
-			if not mRoot then
-				state.Status = "Шериф: убийца не найден"
-				dumpTools(false)
-				task.wait(0.3)
-				return
-			end
-			engage(root, hum, gun, "Шериф: стреляю в ")
-		elseif knife then
-			local tPlr, tChar, tRoot = nearestTarget(root.Position)
-			if not tRoot then
-				state.Status = "Убийца: целей нет"
-				task.wait(0.3)
-				return
-			end
-			state.Status = "Убийца: добиваю " .. tPlr.Name
-			attack(root, hum, knife, "knife", tPlr, tChar, tRoot)
-			task.wait(0.15)
-		elseif threat then
-			state.Status = "Невиновный: ухожу от убийцы"
-			evade(root, evadeRoot)
-		else
-			state.Status = "Невиновный: жду конца раунда"
-			task.wait(0.15)
-		end
-		return
-	end
-
-	if threat then
-		state.Status = "Уход от убийцы"
-		evade(root, evadeRoot)
-		return
-	end
-
-	if full then
-		state.Status = "Сумка полна"
-		task.wait(0.5)
-		return
-	end
-
-	if not Config.FarmCoins then
-		state.Status = "Фарм монет выключен"
-		task.wait(0.3)
-		return
-	end
-
-	local coin = pickCoin(root.Position, evadeRoot)
-	if not coin then
-		state.Status = totalCoins <= 0 and "Монет нет" or "Монеты рядом с убийцей, жду"
-		task.wait(0.3)
-		return
-	end
-
-	local coinPos = coin.Position
-	state.Status = ("Монета %d%s"):format(state.Collected + 1, learnedCoins[coin] and " (выученная)" or "")
-	local reached, reason = moveTo(root, coinPos, coin, 15, 1, function()
-		local _, _, m = murdererInfo()
-		return Config.Evade and not knife and m ~= nil
-			and (root.Position - m.Position).Magnitude < Config.EvadeDist
-	end)
-	if reached then
-		finishCoin(root, coin, coinPos)
-	elseif reason == "timeout" and coin.Parent then
-		blacklist[coin] = os.clock() + 4
-	end
-end
-
-task.spawn(function()
-	local ticks = 0
-	while state.Alive do
-		local now = os.clock()
-		local rRate = ringCountWithin(remoteRing, now, 1)
-		local tRate = ringCountWithin(touchRing, now, 1)
-		state.RemoteRate = rRate
-		allowRemoteFlood = rRate < Config.MaxRemoteRate
-		if Config.SafeMode267 then
-			if rRate > Config.MaxRemoteRate then tripSafeGuard("remote_flood_" .. rRate .. "/s", 25)
-			elseif tRate > 12 then tripSafeGuard("touch_spam_" .. tRate .. "/s", 20)
-			elseif state.RiskScore > 0 and rRate <= math.max(4, math.floor(Config.MaxRemoteRate * 0.4)) then
-				state.RiskScore = math.max(0, state.RiskScore - 5)
-			end
-		end
-		ticks += 1
-		if ticks % 20 == 0 then pcall(recountCoins) end
-		task.wait(0.5)
-	end
-end)
-
-task.spawn(function()
-	while state.Alive do
-		if not Config.Enabled then
-			state.Status = state.SafeLocked and "267-GUARD: пауза" or "Выключено"
-			state.AimPoint = nil
-			task.wait(0.3)
-		else
-			local ok, err = pcall(step)
-			if not ok then
-				log("Цикл: " .. tostring(err))
-				task.wait(0.5)
-			end
-		end
-	end
-end)
-
----------------------------------------------------------------------
--- Меню (все 5 вкладок + 267/Safe Rejoin + Auto Grab Gun/Hitbox)
----------------------------------------------------------------------
-local C = {
-	bg = Color3.fromRGB(20, 20, 27),
-	panel = Color3.fromRGB(32, 32, 42),
-	header = Color3.fromRGB(38, 38, 54),
-	accent = Color3.fromRGB(88, 120, 255),
-	on = Color3.fromRGB(52, 168, 92),
-	off = Color3.fromRGB(150, 58, 58),
-	text = Color3.fromRGB(235, 235, 242),
-	sub = Color3.fromRGB(175, 175, 190),
+if not entry then
+local head = character:FindFirstChild("Head") or theirRoot
+local highlight = Instance.new("Highlight")
+highlight.Adornee = character
+highlight.FillTransparency = 0.6
+highlight.OutlineTransparency = 0
+highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+highlight.Parent = EspFolder
+​local billboard = Instance.new("BillboardGui")
+billboard.Adornee = head
+billboard.Size = UDim2.fromOffset(220, 30)
+billboard.StudsOffset = Vector3.new(0, 3, 0)
+billboard.AlwaysOnTop = true
+billboard.Parent = EspFolder
+​local label = Instance.new("TextLabel")
+label.Size = UDim2.fromScale(1, 1)
+label.BackgroundTransparency = 1
+label.Font = Enum.Font.GothamBold
+label.TextSize = 14
+label.TextStrokeTransparency = 0
+label.Parent = billboard
+​entry = {
+character = character,
+root = theirRoot,
+highlight = highlight,
+billboard = billboard,
+label = label,
+role = nil,
 }
-local WIN_W, WIN_H, HEAD_H = 370, 360, 42
-
-local refreshers, pageIndex, pageOrders, uiTab = {}, {}, {}, 1
-
-local function make(class, props, parent)
-	local inst = Instance.new(class)
-	for k, v in pairs(props) do inst[k] = v end
-	if parent then inst.Parent = parent end
-	return inst
+EspEntries[player] = entry
 end
-local function corner(inst, r) make("UICorner", { CornerRadius = UDim.new(0, r or 8) }, inst) end
-local function nextOrder(page) pageOrders[page] = (pageOrders[page] or 0) + 1; return pageOrders[page] end
-local function addRefresher(page, fn) refreshers[#refreshers + 1] = { fn = fn, tab = pageIndex[page] } end
-
-local function addToggle(page, text, getter, setter)
-	local row = make("TextButton", { Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = C.panel, BorderSizePixel = 0, Text = "", AutoButtonColor = true, LayoutOrder = nextOrder(page) }, page)
-	corner(row)
-	make("TextLabel", { Size = UDim2.new(1, -90, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1, Text = text, TextColor3 = C.text, TextWrapped = true, Font = Enum.Font.GothamMedium, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left }, row)
-	local pill = make("TextLabel", { Size = UDim2.fromOffset(64, 28), Position = UDim2.new(1, -74, 0.5, -14), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), Text = "" }, row)
-	corner(pill, 14)
-	local function refresh()
-		local on = getter()
-		pill.Text = on and "ВКЛ" or "ВЫКЛ"
-		pill.BackgroundColor3 = on and C.on or C.off
-	end
-	track(row.Activated:Connect(function() pcall(setter, not getter()); refresh() end))
-	addRefresher(page, refresh); refresh()
+​entry.root = theirRoot
+if entry.role ~= role then
+entry.role = role
+local color = ROLE_COLORS[role] or Color3.new(1, 1, 1)
+entry.highlight.FillColor = color
+entry.highlight.OutlineColor = color
+entry.label.TextColor3 = color
 end
-
-local function addStepper(page, text, getter, setter, stepSize, minV, maxV)
-	local row = make("Frame", { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = C.panel, BorderSizePixel = 0, LayoutOrder = nextOrder(page) }, page)
-	corner(row)
-	local lbl = make("TextLabel", { Size = UDim2.new(1, -112, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1, TextColor3 = C.text, Font = Enum.Font.GothamMedium, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, Text = "" }, row)
-	local function btn(x, label)
-		local b = make("TextButton", { Size = UDim2.fromOffset(40, 40), Position = UDim2.new(1, x, 0.5, -20), BackgroundColor3 = C.accent, BorderSizePixel = 0, Text = label, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 20 }, row)
-		corner(b); return b
-	end
-	local minus, plus = btn(-94, "-"), btn(-48, "+")
-	local function refresh() lbl.Text = text .. ": " .. tostring(getter()) end
-	track(minus.Activated:Connect(function() setter(math.max(minV, getter() - stepSize)); refresh() end))
-	track(plus.Activated:Connect(function() setter(math.min(maxV, getter() + stepSize)); refresh() end))
-	addRefresher(page, refresh); refresh()
+entry.billboard.Enabled = Config.ESPNames
+local text = (role == "Innocent") and "Innocent" or (player.Name .. " [" .. role .. "]")
+if Config.ShowDist and myRoot then
+text = text .. " " .. math.floor((theirRoot.Position - myRoot.Position).Magnitude) .. "m"
 end
-
-local function addButton(page, text, color, callback)
-	local b = make("TextButton", { Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = color, BorderSizePixel = 0, Text = text, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 14, LayoutOrder = nextOrder(page) }, page)
-	corner(b)
-	track(b.Activated:Connect(function()
-		local ok, err = pcall(callback)
-		if not ok then log("Кнопка '" .. text .. "': " .. tostring(err)) end
-	end))
-	return b
+entry.label.Text = text
 end
-
-local function addInput(page, placeholder, onSubmit)
-	local box = make("TextBox", { Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = C.panel, BorderSizePixel = 0, PlaceholderText = placeholder, PlaceholderColor3 = C.sub, Text = "", TextColor3 = C.text, Font = Enum.Font.Gotham, TextSize = 13, ClearTextOnFocus = false, LayoutOrder = nextOrder(page) }, page)
-	corner(box)
-	track(box.FocusLost:Connect(function()
-		local t = string.lower((box.Text:gsub("^%s+", ""):gsub("%s+$", "")))
-		box.Text = ""
-		if t ~= "" then local ok, err = pcall(onSubmit, t); if not ok then log("Ввод: " .. tostring(err)) end end
-	end))
+​local tracersVisible = false
+trackConnection(RunService.RenderStepped:Connect(function()
+local active = drawingAvailable and Config.Enabled and Config.ESP and Config.Tracers
+if not active then
+if tracersVisible then
+tracersVisible = false
+for _, entry in pairs(EspEntries) do
+if entry.tracer then
+pcall(function() entry.tracer.Visible = false end)
 end
-
-local function addInfo(page, getText)
-	local lbl = make("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.panel, BorderSizePixel = 0, TextColor3 = C.sub, Font = Enum.Font.Gotham, TextSize = 13, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "", LayoutOrder = nextOrder(page) }, page)
-	corner(lbl)
-	make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }, lbl)
-	addRefresher(page, function() lbl.Text = getText() end)
 end
-
-local function executorName()
-	if Caps.identifyexecutor then
-		local ok, name, ver = pcall(Caps.identifyexecutor)
-		if ok and name then return tostring(name) .. (ver and (" " .. tostring(ver)) or "") end
-	end
-	return "неизвестно"
 end
-local function yn(v) return v and "есть" or "нет" end
-local function countTable(t) local n = 0; for _ in pairs(t) do n += 1 end; return n end
-
-local function learnedText()
-	local lines = {}
-	for _, kind in ipairs({ "gun", "knife" }) do
-		local L = Net.learned[kind]
-		lines[#lines + 1] = (kind == "gun" and "Выстрел: " or "Удар: ")
-			.. (L and (instPath(L.remote) .. " (" .. L.method .. ", " .. L.tpl.n .. " арг.)") or "не выучен, сделай выстрел руками")
-	end
-	local names = #Config.LearnedCoinNames > 0 and table.concat(Config.LearnedCoinNames, ", ") or "нет"
-	lines[#lines + 1] = "Выученные имена монет: " .. names
-	lines[#lines + 1] = "Пушек на земле: " .. countTable(gunDrops)
-	lines[#lines + 1] = "Зона: " .. state.RoundReason .. (state.InRound and " (активна)" or " (тишина)")
-	return table.concat(lines, "\n")
+return
 end
-
-local function buildUi()
-	removeOldUi()
-	espFolder = Instance.new("Folder"); espFolder.Name = "AeroMM2ESP"; mount(espFolder)
-	gui = make("ScreenGui", { Name = "AeroMM2UI", ResetOnSpawn = false, DisplayOrder = 999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }); mount(gui)
-	local frame = make("Frame", { Size = UDim2.fromOffset(WIN_W, WIN_H), Position = UDim2.fromOffset(24, 24), BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true }, gui)
-	corner(frame, 10); make("UIStroke", { Color = C.accent, Thickness = 1.5, Transparency = 0.4 }, frame)
-	local header = make("TextLabel", { Size = UDim2.fromOffset(WIN_W - 84, HEAD_H), BackgroundColor3 = C.header, BorderSizePixel = 0, Text = "  Aero MM2 AutoFarm v" .. VERSION, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBold, TextSize = 15, Active = true }, frame)
-	local minBtn = make("TextButton", { Size = UDim2.fromOffset(42, HEAD_H), Position = UDim2.fromOffset(WIN_W - 84, 0), BackgroundColor3 = C.header, BorderSizePixel = 0, Text = "-", TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 20 }, frame)
-	local closeBtn = make("TextButton", { Size = UDim2.fromOffset(42, HEAD_H), Position = UDim2.fromOffset(WIN_W - 42, 0), BackgroundColor3 = Color3.fromRGB(150, 40, 40), BorderSizePixel = 0, Text = "X", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 16 }, frame)
-	local body = make("Frame", { Size = UDim2.new(1, 0, 1, -HEAD_H), Position = UDim2.fromOffset(0, HEAD_H), BackgroundTransparency = 1 }, frame)
-
-	local toast = make("TextLabel", { Size = UDim2.fromOffset(WIN_W - 24, 30), Position = UDim2.fromOffset(12, WIN_H - 40), BackgroundColor3 = C.accent, BorderSizePixel = 0, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamMedium, TextSize = 13, Text = "", Visible = false, ZIndex = 10 }, frame)
-	corner(toast, 6)
-	local toastGen = 0
-	notify = function(text)
-		toastGen += 1; local gen = toastGen
-		pcall(function() toast.Text = tostring(text); toast.Visible = true end)
-		task.delay(2.5, function() if toastGen == gen then pcall(function() toast.Visible = false end) end end)
-	end
-
-	local tabNames = { "Фарм", "ESP", "Опции", "Debug", "Инфо" }
-	local pages, tabButtons = {}, {}
-	local function newPage(i)
-		local sf = make("ScrollingFrame", { Size = UDim2.new(1, -16, 1, -52), Position = UDim2.fromOffset(8, 48), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false }, body)
-		make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, sf)
-		make("UIPadding", { PaddingRight = UDim.new(0, 6) }, sf)
-		pageIndex[sf] = i; return sf
-	end
-	local function runRefreshers() for _, r in ipairs(refreshers) do if r.tab == uiTab then pcall(r.fn) end end end
-	local function selectTab(index)
-		uiTab = index
-		for i, p in ipairs(pages) do p.Visible = (i == index); tabButtons[i].BackgroundColor3 = (i == index) and C.accent or C.panel end
-		runRefreshers()
-	end
-	local tabW = math.floor((WIN_W - 16 - (#tabNames - 1) * 4) / #tabNames)
-	for i, name in ipairs(tabNames) do
-		pages[i] = newPage(i)
-		tabButtons[i] = make("TextButton", { Size = UDim2.fromOffset(tabW, 40), Position = UDim2.fromOffset(8 + (i - 1) * (tabW + 4), 4), BackgroundColor3 = C.panel, BorderSizePixel = 0, Text = name, TextColor3 = C.text, Font = Enum.Font.GothamMedium, TextSize = 12 }, body)
-		corner(tabButtons[i]); local idx = i
-		track(tabButtons[i].Activated:Connect(function() selectTab(idx) end))
-	end
-
-	-- Вкладка 1: Фарм
-	local main = pages[1]
-	local farmBtn = make("TextButton", { Size = UDim2.new(1, 0, 0, 54), BorderSizePixel = 0, Text = "", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 18, LayoutOrder = nextOrder(main) }, main)
-	corner(farmBtn)
-	local function refreshFarm() farmBtn.Text = Config.Enabled and "AUTO FARM: ВКЛ" or "AUTO FARM: ВЫКЛ"; farmBtn.BackgroundColor3 = Config.Enabled and C.on or C.off end
-	track(farmBtn.Activated:Connect(function()
-		state.SafeLocked = false; Config.Enabled = not Config.Enabled
-		if not Config.Enabled then state.AimPoint = nil; restoreGunHitboxes() end
-		refreshFarm(); notify(Config.Enabled and "AUTO FARM включён" or "AUTO FARM выключен")
-	end))
-	addRefresher(main, refreshFarm); refreshFarm()
-	addInfo(main, function()
-		return ("Статус: %s | Зона: %s\nRisk: %d%% (%s) | Роль: %s\nRem/s: %d | Kick blk: %d | AC blk: %d\nБаланс: %s\nСобрано за раунд: %d | за сессию: %d | раундов: %d")
-			:format(state.Status, state.RoundReason, state.RiskScore, state.RiskReason, state.Role, state.RemoteRate, state.BlockedKicks, state.BlockedAC, balanceText(), state.Collected, state.Total, state.Rounds)
-	end)
-	addToggle(main, "Фарм монет", function() return Config.FarmCoins end, function(v) Config.FarmCoins = v end)
-	addToggle(main, "Auto Grab Gun", function() return Config.GrabGun end, function(v) Config.GrabGun = v end)
-	addToggle(main, "Большой хитбокс пистолета", function() return Config.BigGunHitbox end, function(v) Config.BigGunHitbox = v; if not v then restoreGunHitboxes() end end)
-	addToggle(main, "Уход от убийцы", function() return Config.Evade end, function(v) Config.Evade = v end)
-	addToggle(main, "Завершать раунд по роли", function() return Config.EndRound end, function(v) Config.EndRound = v end)
-	addStepper(main, "Скорость", function() return Config.Speed end, function(v) Config.Speed = v end, 5, 10, 200)
-	addButton(main, "Safe Rejoin (текущий сервер)", C.accent, function()
-		state.RejoinQueued = false; safeRejoin("manual_ui")
-		local ok, err = pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end)
-		if not ok then notify("Rejoin err: " .. tostring(err)) end
-	end)
-
-	-- Вкладка 2: ESP
-	local espPage = pages[2]
-	addToggle(espPage, "ESP игроков", function() return Config.ESP end, function(v) Config.ESP = v end)
-	addToggle(espPage, "Подписи", function() return Config.ESPNames end, function(v) Config.ESPNames = v end)
-	addToggle(espPage, "Показывать дистанцию", function() return Config.ShowDist end, function(v) Config.ShowDist = v end)
-	addToggle(espPage, "Трейсеры (нужен Drawing)", function() return Config.Tracers end, function(v)
-		if v and not drawingOk then notify("Drawing недоступен в этом исполнителе"); return end
-		Config.Tracers = v
-	end)
-	addInfo(espPage, function() return "Красный: Murderer (ник)\nСиний: Sheriff (ник)\nЖёлтый: Hero (ник)\nЗелёный: Innocent (без ника)" end)
-
-	-- Вкладка 3: Опции
-	local opt = pages[3]
-	addToggle(opt, "267-Guard (адаптивный)", function() return Config.SafeMode267 end, function(v) Config.SafeMode267 = v end)
-	addToggle(opt, "Анти-AFK и перехват Kick", function() return Config.AntiKick end, function(v) Config.AntiKick = v end)
-	addToggle(opt, "Режойн в очереди при 267/Kick", function() return Config.RejoinOnKick end, function(v) Config.RejoinOnKick = v end)
-	addToggle(opt, "Anti-Cheat Guard", function() return Config.AntiCheatGuard end, function(v) Config.AntiCheatGuard = v; neutralizeAntiCheatSignals() end)
-	addToggle(opt, "Кластерный фарм монет", function() return Config.ClusterFarm end, function(v) Config.ClusterFarm = v end)
-	addToggle(opt, "Самообучение (монеты, выстрел, пушка)", function() return Config.AutoLearn end, function(v) Config.AutoLearn = v end)
-	addToggle(opt, "Стрелять выученным ремоутом", function() return Config.UseLearned end, function(v) Config.UseLearned = v end)
-	addToggle(opt, "Noclip при фарме", function() return Config.Noclip end, function(v) Config.Noclip = v end)
-	addToggle(opt, "Герой сразу охотится", function() return Config.HeroInstant end, function(v) Config.HeroInstant = v end)
-	addToggle(opt, "Шериф стреляет, если убийца рядом", function() return Config.Opportunistic end, function(v) Config.Opportunistic = v end)
-	addToggle(opt, "Подбирать выпавшую пушку", function() return Config.GrabGun end, function(v) Config.GrabGun = v end)
-	addStepper(opt, "Размер хитбокса пушки", function() return Config.GunHitboxSize end, function(v) Config.GunHitboxSize = v end, 8, 16, 120)
-	addStepper(opt, "Лимит ремоутов/сек", function() return Config.MaxRemoteRate end, function(v) Config.MaxRemoteRate = v end, 2, 6, 60)
-	addStepper(opt, "Лимит сумки (если нет метки)", function() return Config.Cap end, function(v) Config.Cap = v end, 5, 5, 100)
-	addStepper(opt, "Неудачных сборов до 'сумка полна'", function() return Config.FailLimit end, function(v) Config.FailLimit = v end, 1, 2, 10)
-	addStepper(opt, "Дистанция ухода", function() return Config.EvadeDist end, function(v) Config.EvadeDist = v end, 5, 10, 80)
-	addStepper(opt, "Паника (телепорт)", function() return Config.PanicDist end, function(v) Config.PanicDist = v end, 2, 4, 30)
-	addStepper(opt, "Дистанция за спиной цели", function() return Config.BehindOffset end, function(v) Config.BehindOffset = v end, 1, 2, 12)
-	addStepper(opt, "Пачка для автопоиска монет (шт.)", function() return Config.BurstSize end, function(v) Config.BurstSize = v end, 1, 3, 30)
-	addInput(opt, "Добавить имя монеты (вручную)", function(t) Config.CoinNames[#Config.CoinNames + 1] = t; notify("Добавлено: " .. t) end)
-	addInput(opt, "Добавить слово пушки (вручную)", function(t) Config.GunWords[#Config.GunWords + 1] = t; table.clear(toolCache); notify("Добавлено: " .. t) end)
-	addInput(opt, "Добавить слово ножа (вручную)", function(t) Config.KnifeWords[#Config.KnifeWords + 1] = t; table.clear(toolCache); notify("Добавлено: " .. t) end)
-	addButton(opt, "Сбросить калибровку баланса", C.accent, function() recalibrate(); notify("Калибровка сброшена") end)
-	addButton(opt, "Сбросить 267-Guard и лимиты", C.accent, function()
-		state.RiskScore = 0; state.RiskReason = "сброс"; state.SafeLocked = false
-		allowTouchInterest, allowPanicTp, allowRemoteFlood = true, true, true
-		notify("267-Guard сброшен")
-	end)
-	addButton(opt, "Сбросить выученное (ремоуты, монеты)", C.accent, function()
-		table.clear(Net.learned); table.clear(learnedCoinNames); table.clear(Config.LearnedCoinNames)
-		table.clear(learnedCoins); learnedCount = 0; table.clear(burst); notify("Выученное сброшено")
-	end)
-	addButton(opt, "Сбросить счётчики сессии", C.accent, function() state.Total, state.Rounds, state.Shots = 0, 0, 0; state.StartedAt = os.clock(); notify("Счётчики сброшены") end)
-	addButton(opt, "Выгрузить скрипт", C.off, function() G.AeroMM2.Cleanup() end)
-
-	-- Вкладка 4: Debug
-	local dbg = pages[4]
-	addToggle(dbg, "Remote Spy", function() return Net.spyOn end, function(v)
-		if v and not Net.installed then notify("Хук ремоутов недоступен"); return end
-		Net.spyOn = v
-	end)
-	addInfo(dbg, learnedText)
-	addInfo(dbg, function()
-		local from = math.max(1, #logBuffer - 11); local lines = {}
-		for i = from, #logBuffer do lines[#lines + 1] = logBuffer[i] end
-		return #lines > 0 and table.concat(lines, "\n") or "лог пуст"
-	end)
-	addInfo(dbg, function()
-		local c = balanceCandidates()
-		return "Кандидаты баланса:\n" .. (#c > 0 and table.concat(c, "\n") or "нет числовых меток")
-	end)
-	addButton(dbg, "Дамп тулзов и ролей в лог", C.accent, function() dumpTools(true); notify("Дамп записан в лог") end)
-	addButton(dbg, "Копировать лог", C.accent, function()
-		if Caps.setclipboard then Caps.setclipboard(table.concat(logBuffer, "\n")); notify("Лог скопирован")
-		else notify("setclipboard недоступен") end
-	end)
-
-	-- Вкладка 5: Инфо
-	addInfo(pages[5], function()
-		local m = state.Murderer and state.Murderer.Name or "не найден"
-		local label = state.BalLabel and labelPath(state.BalLabel) or "нет"
-		local elapsed = math.max(os.clock() - state.StartedAt, 1)
-		local perHour = math.floor(state.Total / elapsed * 3600)
-		return ("Версия: %s | Executor: %s\nfiretouchinterest: %s | VIM: %s | gethui: %s\nhookmetamethod: %s | queue_on_teleport: %s | Drawing: %s\nЗона: %s | Убийца: %s | Баланс: %s\nМетка: %s | Лидерстат: %s\nМонет: %d (выуч. %d) | Выстрелов: %d | ~/ч: ~%d")
-			:format(VERSION, executorName(), yn(Caps.firetouchinterest), yn(VIM), yn(Caps.gethui),
-				yn(Net.installed), yn(Caps.queue_on_teleport), yn(drawingOk), state.RoundReason, m, balanceText(), label, leaderstatText(),
-				math.max(coinCount, 0), math.max(learnedCount, 0), state.Shots, perHour)
-	end)
-
-	selectTab(1)
-
-	local minimized = false
-	track(minBtn.Activated:Connect(function()
-		minimized = not minimized; body.Visible = not minimized
-		frame.Size = minimized and UDim2.fromOffset(WIN_W, HEAD_H) or UDim2.fromOffset(WIN_W, WIN_H)
-		minBtn.Text = minimized and "+" or "-"
-	end))
-	track(closeBtn.Activated:Connect(function() G.AeroMM2.Cleanup() end))
-	track(UserInputService.InputBegan:Connect(function(input, processed)
-		if processed then return end
-		local okKey, key = pcall(function() return Enum.KeyCode[Config.MenuKey] end)
-		if okKey and key and input.KeyCode == key then frame.Visible = not frame.Visible end
-	end))
-
-	local dragging, dragStart, frameStart = false, nil, nil
-	track(header.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging, dragStart, frameStart = true, input.Position, frame.Position
-		end
-	end))
-	track(UserInputService.InputChanged:Connect(function(input)
-		if not dragging then return end
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			local delta = input.Position - dragStart; local size = gui.AbsoluteSize
-			frame.Position = UDim2.fromOffset(math.clamp(frameStart.X.Offset + delta.X, 0, math.max(size.X - 80, 0)), math.clamp(frameStart.Y.Offset + delta.Y, 0, math.max(size.Y - HEAD_H, 0)))
-		end
-	end))
-	track(UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
-	end))
-
-	task.spawn(function() while state.Alive do runRefreshers(); task.wait(0.25) end end)
+local camera = Workspace.CurrentCamera
+if not camera then
+return
 end
-
----------------------------------------------------------------------
--- Выгрузка и запуск
----------------------------------------------------------------------
-local function cleanup()
-	if not state.Alive then return end
-	state.Alive = false; state.AimPoint = nil; Config.Enabled = false; Net.spyOn = false
-	restoreGunHitboxes()
-	for _, fn in ipairs(cleanupTasks) do pcall(fn) end
-	table.clear(cleanupTasks); table.clear(coins); table.clear(learnedCoins); table.clear(gunDrops)
-	table.clear(blacklist); table.clear(labelCache); table.clear(lastVals); table.clear(maxSeen)
-	table.clear(votes); table.clear(noise); table.clear(coinNameCache); table.clear(refreshers); table.clear(Net.learned)
-	if espFolder then pcall(function() espFolder:Destroy() end); espFolder = nil end
-	if gui then pcall(function() gui:Destroy() end); gui = nil end
-	warn(TAG .. " Выгружен")
+tracersVisible = true
+local viewport = camera.ViewportSize
+for _, entry in pairs(EspEntries) do
+local tracer = entry.tracer
+if not tracer then
+local ok, created = pcall(function()
+local line = Capabilities.Drawing.new("Line")
+line.Thickness = 1.5
+return line
+end)
+if ok then
+entry.tracer = created
+tracer = created
 end
-
-G.AeroMM2 = { Cleanup = cleanup }
-local okUi, errUi = pcall(buildUi)
-if not okUi then log("UI не создан: " .. tostring(errUi)) end
-log("Загружен v" .. VERSION .. ". AUTO FARM " .. (Config.Enabled and "включён" or "выключен"))
+end
+if tracer and entry.root and entry.root.Parent then
+local screenPos, onScreen = camera:WorldToViewportPoint(entry.root.Position)
+pcall(function()
+tracer.Visible = onScreen
+if onScreen then
+tracer.From = Vector2.new(viewport.X / 2, viewport.Y)
+tracer.To = Vector2.new(screenPos.X, screenPos.Y)
+tracer.Color = ROLE_COLORS[entry.role] or Color3.new(1, 1, 1)
+end
+end)
+elseif tracer then
+pcall(function() tracer.Visible = false end)
+end
+end
+end))
+​local function syncEquippedTool()
+local char = LocalPlayer.Character
+local kind, tool = nil, nil
+if char then
+for _, child in ipairs(char:GetChildren()) do
+if child:IsA("Tool") then
+local classified = classifyTool(child)
+if classified ~= "other" then
+kind, tool = classified, child
+break
+end
+end
+end
+end
+State.Equipped, State.EquippedTool = kind, tool
+end
+​local function scanWorldAndRoles()
+recomputeRoles()
+detectRoundState()
+syncEquippedTool()
+local seen = {}
+if Config.Enabled and Config.ESP then
+local myRoot = getLocalRoot()
+for _, plr in ipairs(Players:GetPlayers()) do
+if plr ~= LocalPlayer then
+local char, _, theirRoot = getLivingCharacter(plr)
+local role = Roles[plr]
+if char and role then
+syncEspEntry(plr, role, char, theirRoot, myRoot)
+seen[plr] = true
+end
+end
+end
+end
+for plr in pairs(EspEntries) do
+if not seen[plr] then
+destroyEspEntry(plr)
+end
+end
+end
+​task.spawn(function()
+while State.Alive do
+pcall(scanWorldAndRoles)
+task.wait(0.2)
+end
+end)
+​--====================================================================
+-- 13. Главный цикл автофарма и телеметрия 267
+--====================================================================
+local function engageMurderer(root, humanoid, gun, prefix)
+local mPlr, mChar, mRoot = getMurdererInfo()
+if not mRoot then
+return false
+end
+State.Status = prefix .. mPlr.Name
+attackTarget(root, humanoid, gun, "gun", mPlr, mChar, mRoot)
+task.wait(0.15)
+return true
+end
+​local function stepAutoFarm()
+State.AimPoint = nil
+local root, _, humanoid = getLocalRoot()
+if not root then
+State.Status = "Нет персонажа"
+task.wait(0.5)
+return
+end
+​if not detectRoundState() then
+State.Status = "Лобби (" .. State.RoundReason .. ")"
+task.wait(0.5)
+return
+end
+​local totalCoins = coinCount + learnedCoinCount
+if totalCoins <= 0 then
+emptyCoinsSince = emptyCoinsSince or os.clock()
+else
+emptyCoinsSince = nil
+end
+if emptyCoinsSince and (os.clock() - emptyCoinsSince) > 8 and (State.Collected > 0 or State.BagFlag) then
+State.Rounds += 1
+resetRoundState()
+end
+​local role = Roles[LocalPlayer] or "Innocent"
+State.Role = role
+local gun = (role == "Sheriff" or role == "Hero") and findPlayerTool(LocalPlayer, "gun") or nil
+local knife = (role == "Murderer") and findPlayerTool(LocalPlayer, "knife") or nil
+local _, _, murdererRoot = getMurdererInfo()
+local murdererDist = murdererRoot and (root.Position - murdererRoot.Position).Magnitude or math.huge
+local bagFull = isBagFull()
+​-- Шериф/Герой не срывается к мардеру до полного мешка (кроме явного триггера в упор)
+if gun and murdererRoot and (
+bagFull
+or (role == "Hero" and Config.HeroInstant and murdererDist < 18)
+or (Config.Opportunistic and murdererDist < 14)
+) then
+if engageMurderer(root, humanoid, gun, role == "Hero" and "Герой: " or "Шериф: ") then
+return
+end
+end
+​if Config.GrabGun and role ~= "Murderer" and next(GunDrops) ~= nil then
+if grabDroppedGun(root) then
+return
+end
+end
+​local evadeRoot = (Config.Evade and murdererRoot and not knife) and murdererRoot or nil
+local threat = evadeRoot ~= nil and murdererDist < Config.EvadeDist
+local readyToFinish = Config.EndRound and (bagFull or (emptyCoinsSince ~= nil and (os.clock() - emptyCoinsSince) > 3))
+​if readyToFinish then
+if gun then
+if not murdererRoot then
+State.Status = "Шериф: мардер не найден"
+dumpPlayerTools(false)
+task.wait(0.3)
+return
+end
+engageMurderer(root, humanoid, gun, "Шериф: ")
+elseif knife then
+local tPlr, tChar, tRoot = findNearestTarget(root.Position)
+if not tRoot then
+State.Status = "Убийца: целей нет"
+task.wait(0.3)
+return
+end
+State.Status = "Убийца: " .. tPlr.Name
+attackTarget(root, humanoid, knife, "knife", tPlr, tChar, tRoot)
+task.wait(0.15)
+elseif threat then
+State.Status = "Уход от мардера"
+evadeMurderer(root, evadeRoot)
+else
+State.Status = "Жду конца раунда"
+task.wait(0.15)
+end
+return
+end
+​if threat then
+State.Status = "Уход от мардера"
+evadeMurderer(root, evadeRoot)
+return
+end
+​if bagFull then
+State.Status = "Мешок полон"
+task.wait(0.5)
+return
+end
+​if not Config.FarmCoins then
+State.Status = "Фарм выключен"
+task.wait(0.3)
+return
+end
+​local coin = selectCoinTarget(root.Position, evadeRoot)
+if not coin then
+State.Status = (totalCoins <= 0) and "Монет нет" or "Монеты у мардера"
+task.wait(0.3)
+return
+end
+​local coinPos = coin.Position
+State.Status = ("Монета %d%s"):format(State.Collected + 1, LearnedCoins[coin] and " (выуч.)" or "")
+local reached, reason = moveCharacterTo(root, coinPos, coin, 15, 1, function()
+local _, _, mRoot = getMurdererInfo()
+return Config.Evade and not knife and mRoot ~= nil and (root.Position - mRoot.Position).Magnitude < Config.EvadeDist
+end)
+if reached then
+finalizeCoinPickup(root, coin, coinPos)
+elseif reason == "timeout" and coin.Parent then
+CoinBlacklist[coin] = os.clock() + Config.CoinBlacklistSeconds
+end
+end
+​task.spawn(function()
+local ticks = 0
+while State.Alive do
+local now = os.clock()
+local remoteRate = countRingWithin(RemoteRing, now, 1)
+local touchRate = countRingWithin(TouchRing, now, 1)
+State.RemoteRate = remoteRate
+State.TouchRate = touchRate
+AllowRemoteFlood = remoteRate < Config.MaxRemoteRate
+​if Config.SafeMode267 then
+if remoteRate > Config.MaxRemoteRate then
+triggerSafeGuard("remote_flood_" .. remoteRate .. "/s", 25)
+elseif touchRate > Config.MaxTouchRate then
+triggerSafeGuard("touch_spam_" .. touchRate .. "/s", 20)
+elseif State.RiskScore > 0 and remoteRate <= math.max(4, math.floor(Config.MaxRemoteRate * 0.4)) then
+State.RiskScore = math.max(0, State.RiskScore - 5)
+end
+end
+​ticks += 1
+if ticks % 20 == 0 then
+pcall(recountCoinPools)
+end
+task.wait(0.5)
+end
+end)
+​task.spawn(function()
+while State.Alive do
+if not Config.Enabled then
+State.Status = State.SafeLocked and "267-GUARD: пауза" or "Выключено"
+State.AimPoint = nil
+task.wait(0.3)
+else
+local ok, err = pcall(stepAutoFarm)
+if not ok then
+logMsg("Цикл автофарма: " .. tostring(err))
+task.wait(0.5)
+end
+end
+end
+end)
+​--====================================================================
+-- 14. Неоновый UI Synt4xErr0r + мгновенная перекраска
+--====================================================================
+local NEON_THEMES = {
+purple = {
+bg = Color3.fromRGB(17, 12, 28),
+panel = Color3.fromRGB(30, 20, 48),
+header = Color3.fromRGB(36, 18, 62),
+accent = Color3.fromRGB(178, 75, 255),
+neon = Color3.fromRGB(214, 130, 255),
+on = Color3.fromRGB(130, 68, 255),
+off = Color3.fromRGB(122, 34, 68),
+text = Color3.fromRGB(242, 234, 255),
+sub = Color3.fromRGB(190, 168, 224),
+},
+violet = {
+bg = Color3.fromRGB(14, 10, 24),
+panel = Color3.fromRGB(26, 18, 42),
+header = Color3.fromRGB(52, 16, 86),
+accent = Color3.fromRGB(210, 56, 255),
+neon = Color3.fromRGB(240, 140, 255),
+on = Color3.fromRGB(154, 52, 245),
+off = Color3.fromRGB(130, 32, 62),
+text = Color3.fromRGB(248, 236, 255),
+sub = Color3.fromRGB(205, 172, 235),
+},
+cyber = {
+bg = Color3.fromRGB(15, 14, 34),
+panel = Color3.fromRGB(27, 24, 58),
+header = Color3.fromRGB(40, 26, 84),
+accent = Color3.fromRGB(142, 96, 255),
+neon = Color3.fromRGB(196, 152, 255),
+on = Color3.fromRGB(110, 88, 255),
+off = Color3.fromRGB(126, 40, 74),
+text = Color3.fromRGB(238, 236, 255),
+sub = Color3.fromRGB(178, 172, 225),
+},
+}
+​local Theme = NEON_THEMES[Config.NeonHue] or NEON_THEMES.purple
+local WIN_W, WIN_H, HEAD_H = 380, 375, 44
+​local Refreshers = {}
+local PageIndex = {}
+local PageOrders = {}
+local activeTabIndex = 1
+​local function createInstance(className, props, parent)
+local inst = Instance.new(className)
+for k, v in pairs(props) do
+inst[k] = v
+end
+if parent then
+inst.Parent = parent
+end
+return inst
+end
+​local function addCorner(inst, radius)
+createInstance("UICorner", { CornerRadius = UDim.new(0, radius or 8) }, inst)
+end
+​local function nextLayoutOrder(page)
+PageOrders[page] = (PageOrders[page] or 0) + 1
+return PageOrders[page]
+end
+​local function registerRefresher(page, fn)
+Refreshers[#Refreshers + 1] = { fn = fn, tab = PageIndex[page] }
+end
+​local function applyThemeRecursive(rootGui, palette)
+if not rootGui then
+return
+end
+for _, inst in ipairs(rootGui:GetDescendants()) do
+if inst:IsA("UIStroke") then
+if inst.Thickness >= 1.5 then
+inst.Color = palette.neon
+else
+inst.Color = palette.accent
+end
+elseif inst:IsA("ScrollingFrame") then
+inst.ScrollBarImageColor3 = palette.neon
+elseif inst:IsA("TextLabel") and inst.Font == Enum.Font.GothamBlack then
+inst.TextColor3 = palette.neon
+end
+end
+end
+​local function addToggleRow(page, title, getter, setter)
+local row = createInstance("TextButton", {
+Size = UDim2.new(1, 0, 0, 44),
+BackgroundColor3 = Theme.panel,
+BorderSizePixel = 0,
+Text = "",
+AutoButtonColor = true,
+LayoutOrder = nextLayoutOrder(page),
+}, page)
+addCorner(row)
+createInstance("UIStroke", { Color = Theme.accent, Thickness = 1, Transparency = 0.65 }, row)
+createInstance("TextLabel", {
+Size = UDim2.new(1, -90, 1, 0),
+Position = UDim2.fromOffset(12, 0),
+BackgroundTransparency = 1,
+Text = title,
+TextColor3 = Theme.text,
+TextWrapped = true,
+Font = Enum.Font.GothamMedium,
+TextSize = 13,
+TextXAlignment = Enum.TextXAlignment.Left,
+}, row)
+local pill = createInstance("TextLabel", {
+Size = UDim2.fromOffset(64, 28),
+Position = UDim2.new(1, -74, 0.5, -14),
+BorderSizePixel = 0,
+Font = Enum.Font.GothamBold,
+TextSize = 13,
+TextColor3 = Color3.new(1, 1, 1),
+Text = "",
+}, row)
+addCorner(pill, 14)
+​local function refresh()
+local enabled = getter()
+pill.Text = enabled and "ВКЛ" or "ВЫКЛ"
+pill.BackgroundColor3 = enabled and Theme.on or Theme.off
+end
+​trackConnection(row.Activated:Connect(function()
+pcall(setter, not getter())
+refresh()
+end))
+registerRefresher(page, refresh)
+refresh()
+end
+​local function addStepperRow(page, title, getter, setter, stepSize, minVal, maxVal)
+local row = createInstance("Frame", {
+Size = UDim2.new(1, 0, 0, 48),
+BackgroundColor3 = Theme.panel,
+BorderSizePixel = 0,
+LayoutOrder = nextLayoutOrder(page),
+}, page)
+addCorner(row)
+createInstance("UIStroke", { Color = Theme.accent, Thickness = 1, Transparency = 0.65 }, row)
+local label = createInstance("TextLabel", {
+Size = UDim2.new(1, -112, 1, 0),
+Position = UDim2.fromOffset(12, 0),
+BackgroundTransparency = 1,
+TextColor3 = Theme.text,
+Font = Enum.Font.GothamMedium,
+TextSize = 13,
+TextXAlignment = Enum.TextXAlignment.Left,
+TextWrapped = true,
+Text = "",
+}, row)
+​local function makeBtn(offsetX, symbol)
+local btn = createInstance("TextButton", {
+Size = UDim2.fromOffset(40, 40),
+Position = UDim2.new(1, offsetX, 0.5, -20),
+BackgroundColor3 = Theme.accent,
+BorderSizePixel = 0,
+Text = symbol,
+TextColor3 = Color3.new(1, 1, 1),
+Font = Enum.Font.GothamBold,
+TextSize = 20,
+}, row)
+addCorner(btn)
+return btn
+end
+​local minusBtn = makeBtn(-94, "-")
+local plusBtn = makeBtn(-48, "+")
+​local function refresh()
+label.Text = title .. ": " .. tostring(getter())
+end
+​trackConnection(minusBtn.Activated:Connect(function()
+setter(math.max(minVal, getter() - stepSize))
+refresh()
+end))
+trackConnection(plusBtn.Activated:Connect(function()
+setter(math.min(maxVal, getter() + stepSize))
+refresh()
+end))
+registerRefresher(page, refresh)
+refresh()
+end
+​local function addActionButton(page, title, color, callback)
+local button = createInstance("TextButton", {
+Size = UDim2.new(1, 0, 0, 44),
+BackgroundColor3 = color,
+BorderSizePixel = 0,
+Text = title,
+TextColor3 = Color3.new(1, 1, 1),
+Font = Enum.Font.GothamBold,
+TextSize = 14,
+LayoutOrder = nextLayoutOrder(page),
+}, page)
+addCorner(button)
+trackConnection(button.Activated:Connect(function()
+local ok, err = pcall(callback)
+if not ok then
+logMsg("Кнопка '" .. title .. "': " .. tostring(err))
+end
+end))
+return button
+end
+​local function addInputBox(page, placeholder, onSubmit)
+local box = createInstance("TextBox", {
+Size = UDim2.new(1, 0, 0, 44),
+BackgroundColor3 = Theme.panel,
+BorderSizePixel = 0,
+PlaceholderText = placeholder,
+PlaceholderColor3 = Theme.sub,
+Text = "",
+TextColor3 = Theme.text,
+Font = Enum.Font.Gotham,
+TextSize = 13,
+ClearTextOnFocus = false,
+LayoutOrder = nextLayoutOrder(page),
+}, page)
+addCorner(box)
+trackConnection(box.FocusLost:Connect(function()
+local cleaned = string.lower((box.Text:gsub("^%s+", ""):gsub("%s+$", "")))
+box.Text = ""
+if cleaned ~= "" then
+pcall(onSubmit, cleaned)
+end
+end))
+end
+​local function addInfoCard(page, getter)
+local label = createInstance("TextLabel", {
+Size = UDim2.new(1, 0, 0, 0),
+AutomaticSize = Enum.AutomaticSize.Y,
+BackgroundColor3 = Theme.panel,
+BorderSizePixel = 0,
+TextColor3 = Theme.sub,
+Font = Enum.Font.Gotham,
+TextSize = 13,
+TextWrapped = true,
+TextXAlignment = Enum.TextXAlignment.Left,
+TextYAlignment = Enum.TextYAlignment.Top,
+Text = "",
+LayoutOrder = nextLayoutOrder(page),
+}, page)
+addCorner(label)
+createInstance("UIStroke", { Color = Theme.accent, Thickness = 1, Transparency = 0.7 }, label)
+createInstance("UIPadding", {
+PaddingLeft = UDim.new(0, 10),
+PaddingRight = UDim.new(0, 10),
+PaddingTop = UDim.new(0, 8),
+PaddingBottom = UDim.new(0, 8),
+}, label)
+registerRefresher(page, function()
+label.Text = getter()
+end)
+end
+​local function getExecutorLabel()
+if Capabilities.identifyexecutor then
+local ok, name, version = pcall(Capabilities.identifyexecutor)
+if ok and name then
+return tostring(name) .. (version and (" " .. tostring(version)) or "")
+end
+end
+return "unknown"
+end
+​local function flagText(v)
+return v and "есть" or "нет"
+end
+​local function countMap(map)
+local total = 0
+for _ in pairs(map) do
+total += 1
+end
+return total
+end
+​local function formatLearnedSummary()
+local lines = {}
+for _, kind in ipairs({ "gun", "knife" }) do
+local entry = RemoteNet.learned[kind]
+local label = (kind == "gun") and "Выстрел: " or "Удар: "
+lines[#lines + 1] = label .. (entry and (getInstancePath(entry.remote) .. " (" .. entry.method .. ")") or "не выучен")
+end
+lines[#lines + 1] = "Монет: " .. (coinCount + learnedCoinCount)
+.. " | Пушек: " .. countMap(GunDrops)
+.. " | Подобрано: " .. State.GunGrabs
+.. " | Зона: " .. State.RoundReason
+return table.concat(lines, "\n")
+end
+​local function buildInterface()
+removeLegacyUi()
+table.clear(Refreshers)
+table.clear(PageIndex)
+table.clear(PageOrders)
+​EspFolder = Instance.new("Folder")
+EspFolder.Name = "Synt4xESP"
+mountInstance(EspFolder)
+​ScreenGuiRoot = createInstance("ScreenGui", {
+Name = "Synt4xErr0rUI",
+ResetOnSpawn = false,
+DisplayOrder = 999,
+ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+})
+mountInstance(ScreenGuiRoot)
+​local frame = createInstance("Frame", {
+Size = UDim2.fromOffset(WIN_W, WIN_H),
+Position = UDim2.fromOffset(24, 24),
+BackgroundColor3 = Theme.bg,
+BorderSizePixel = 0,
+ClipsDescendants = true,
+}, ScreenGuiRoot)
+addCorner(frame, 12)
+local windowStroke = createInstance("UIStroke", { Color = Theme.neon, Thickness = 2, Transparency = 0.1 }, frame)
+​local header = createInstance("TextLabel", {
+Size = UDim2.fromOffset(WIN_W - 84, HEAD_H),
+BackgroundColor3 = Theme.header,
+BorderSizePixel = 0,
+Text = "  Synt4xErr0r",
+TextColor3 = Theme.neon,
+TextXAlignment = Enum.TextXAlignment.Left,
+Font = Enum.Font.GothamBlack,
+TextSize = 18,
+Active = true,
+}, frame)
+createInstance("UIStroke", { Color = Theme.accent, Thickness = 1.2, Transparency = 0.2 }, header)
+​local minBtn = createInstance("TextButton", {
+Size = UDim2.fromOffset(42, HEAD_H),
+Position = UDim2.fromOffset(WIN_W - 84, 0),
+BackgroundColor3 = Theme.header,
+BorderSizePixel = 0,
+Text = "-",
+TextColor3 = Theme.neon,
+Font = Enum.Font.GothamBold,
+TextSize = 20,
+}, frame)
+​local closeBtn = createInstance("TextButton", {
+Size = UDim2.fromOffset(42, HEAD_H),
+Position = UDim2.fromOffset(WIN_W - 42, 0),
+BackgroundColor3 = Theme.off,
+BorderSizePixel = 0,
+Text = "X",
+TextColor3 = Color3.new(1, 1, 1),
+Font = Enum.Font.GothamBold,
+TextSize = 16,
+}, frame)
+​local body = createInstance("Frame", {
+Size = UDim2.new(1, 0, 1, -HEAD_H),
+Position = UDim2.fromOffset(0, HEAD_H),
+BackgroundTransparency = 1,
+}, frame)
+​local toast = createInstance("TextLabel", {
+Size = UDim2.fromOffset(WIN_W - 24, 30),
+Position = UDim2.fromOffset(12, WIN_H - 40),
+BackgroundColor3 = Theme.accent,
+BorderSizePixel = 0,
+TextColor3 = Color3.new(1, 1, 1),
+Font = Enum.Font.GothamMedium,
+TextSize = 13,
+Text = "",
+Visible = false,
+ZIndex = 10,
+}, frame)
+addCorner(toast, 6)
+​local toastGen = 0
+notifyUser = function(text)
+toastGen += 1
+local gen = toastGen
+pcall(function()
+toast.Text = tostring(text)
+toast.Visible = true
+end)
+task.delay(2.5, function()
+if toastGen == gen then
+pcall(function()
+toast.Visible = false
+end)
+end
+end)
+end
+​local tabNames = { "Фарм", "ESP", "Опции", "Debug", "Инфо" }
+local pages, tabButtons = {}, {}
+​local function createPage(index)
+local sf = createInstance("ScrollingFrame", {
+Size = UDim2.new(1, -16, 1, -52),
+Position = UDim2.fromOffset(8, 48),
+BackgroundTransparency = 1,
+BorderSizePixel = 0,
+ScrollBarThickness = 4,
+ScrollBarImageColor3 = Theme.neon,
+CanvasSize = UDim2.new(),
+AutomaticCanvasSize = Enum.AutomaticSize.Y,
+Visible = false,
+}, body)
+createInstance("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, sf)
+createInstance("UIPadding", { PaddingRight = UDim.new(0, 6) }, sf)
+PageIndex[sf] = index
+return sf
+end
+​local function runActiveRefreshers()
+for _, item in ipairs(Refreshers) do
+if item.tab == activeTabIndex then
+pcall(item.fn)
+end
+end
+end
+​local function selectTab(index)
+activeTabIndex = index
+for i, page in ipairs(pages) do
+page.Visible = (i == index)
+tabButtons[i].BackgroundColor3 = (i == index) and Theme.accent or Theme.panel
+end
+runActiveRefreshers()
+end
+​local tabWidth = math.floor((WIN_W - 16 - (#tabNames - 1) * 4) / #tabNames)
+for i, name in ipairs(tabNames) do
+pages[i] = createPage(i)
+tabButtons[i] = createInstance("TextButton", {
+Size = UDim2.fromOffset(tabWidth, 40),
+Position = UDim2.fromOffset(8 + (i - 1) * (tabWidth + 4), 4),
+BackgroundColor3 = Theme.panel,
+BorderSizePixel = 0,
+Text = name,
+TextColor3 = Theme.text,
+Font = Enum.Font.GothamMedium,
+TextSize = 12,
+}, body)
+addCorner(tabButtons[i])
+local idx = i
+trackConnection(tabButtons[i].Activated:Connect(function()
+selectTab(idx)
+end))
+end
+​-- Вкладка 1: Фарм
+local farmPage = pages[1]
+local farmBtn = createInstance("TextButton", {
+Size = UDim2.new(1, 0, 0, 54),
+BorderSizePixel = 0,
+Text = "",
+TextColor3 = Color3.new(1, 1, 1),
+Font = Enum.Font.GothamBold,
+TextSize = 18,
+LayoutOrder = nextLayoutOrder(farmPage),
+}, farmPage)
+addCorner(farmBtn)
+​local function refreshFarmBtn()
+farmBtn.Text = Config.Enabled and "AUTO FARM: ВКЛ" or "AUTO FARM: ВЫКЛ"
+farmBtn.BackgroundColor3 = Config.Enabled and Theme.on or Theme.off
+end
+​trackConnection(farmBtn.Activated:Connect(function()
+State.SafeLocked = false
+Config.Enabled = not Config.Enabled
+if not Config.Enabled then
+State.AimPoint = nil
+restoreAllGunHitboxes()
+end
+refreshFarmBtn()
+notifyUser(Config.Enabled and "AUTO FARM включён" or "AUTO FARM выключен")
+end))
+registerRefresher(farmPage, refreshFarmBtn)
+refreshFarmBtn()
+​addInfoCard(farmPage, function()
+return ("Статус: %s | Зона: %s\nRisk: %d%% (%s) | Роль: %s\nRem/s: %d | Kick blk: %d | AC blk: %d\nБаланс: %s\nСобрано: %d / сессия: %d / раундов: %d")
+:format(State.Status, State.RoundReason, State.RiskScore, State.RiskReason, State.Role,
+State.RemoteRate, State.BlockedKicks, State.BlockedAC, formatBalanceText(),
+State.Collected, State.Total, State.Rounds)
+end)
+​addToggleRow(farmPage, "Фарм монет", function() return Config.FarmCoins end, function(v) Config.FarmCoins = v end)
+addToggleRow(farmPage, "Auto Grab Gun", function() return Config.GrabGun end, function(v) Config.GrabGun = v end)
+addToggleRow(farmPage, "Большой хитбокс пистолета", function() return Config.BigGunHitbox end, function(v)
+Config.BigGunHitbox = v
+if not v then restoreAllGunHitboxes() end
+end)
+addToggleRow(farmPage, "Анти-флинг (авто)", function() return Config.AntiFling end, function(v) Config.AntiFling = v end)
+addToggleRow(farmPage, "Wallbang Aim", function() return Config.WallbangAim end, function(v) Config.WallbangAim = v end)
+addToggleRow(farmPage, "Уход от мардера", function() return Config.Evade end, function(v) Config.Evade = v end)
+addToggleRow(farmPage, "Завершать раунд по роли", function() return Config.EndRound end, function(v) Config.EndRound = v end)
+addStepperRow(farmPage, "Скорость", function() return Config.Speed end, function(v) Config.Speed = v end, 5, 10, 200)
+addActionButton(farmPage, "Safe Rejoin (текущий сервер)", Theme.accent, function()
+State.RejoinQueued = false
+queueSafeRejoin("manual_ui")
+local ok, err = pcall(function()
+TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+end)
+if not ok then
+notifyUser("Rejoin err: " .. tostring(err))
+end
+end)
+​-- Вкладка 2: ESP
+local espPage = pages[2]
+addToggleRow(espPage, "ESP игроков", function() return Config.ESP end, function(v) Config.ESP = v end)
+addToggleRow(espPage, "Подписи", function() return Config.ESPNames end, function(v) Config.ESPNames = v end)
+addToggleRow(espPage, "Показывать дистанцию", function() return Config.ShowDist end, function(v) Config.ShowDist = v end)
+addToggleRow(espPage, "Трейсеры (нужен Drawing)", function() return Config.Tracers end, function(v)
+if v and not drawingAvailable then
+notifyUser("Drawing недоступен")
+return
+end
+Config.Tracers = v
+end)
+addInfoCard(espPage, function()
+return "Красный: Murderer\nСиний: Sheriff\nЖёлтый: Hero\nФиолетовый: Innocent"
+end)
+​-- Вкладка 3: Опции
+local optPage = pages[3]
+addActionButton(optPage, "Неон-тема (purple / violet / cyber)", Theme.accent, function()
+local order = { "purple", "violet", "cyber" }
+local nextIdx = 1
+for i, key in ipairs(order) do
+if key == Config.NeonHue then
+nextIdx = (i % #order) + 1
+break
+end
+end
+Config.NeonHue = order[nextIdx]
+Theme = NEON_THEMES[Config.NeonHue]
+windowStroke.Color = Theme.neon
+header.TextColor3 = Theme.neon
+applyThemeRecursive(ScreenGuiRoot, Theme)
+buildInterface()
+notifyUser("Тема применена: " .. Config.NeonHue)
+end)
+addToggleRow(optPage, "267-Guard (адаптивный)", function() return Config.SafeMode267 end, function(v) Config.SafeMode267 = v end)
+addToggleRow(optPage, "Анти-AFK и перехват Kick", function() return Config.AntiKick end, function(v) Config.AntiKick = v end)
+addToggleRow(optPage, "Режойн в очереди при 267/Kick", function() return Config.RejoinOnKick end, function(v) Config.RejoinOnKick = v end)
+addToggleRow(optPage, "Anti-Cheat Guard", function() return Config.AntiCheatGuard end, function(v)
+Config.AntiCheatGuard = v
+neutralizeAntiCheatSignals()
+end)
+addToggleRow(optPage, "Кластерный фарм (выкл = ближайшая)", function() return Config.ClusterFarm end, function(v) Config.ClusterFarm = v end)
+addToggleRow(optPage, "Самообучение", function() return Config.AutoLearn end, function(v) Config.AutoLearn = v end)
+addToggleRow(optPage, "Стрелять выученным ремоутом", function() return Config.UseLearned end, function(v) Config.UseLearned = v end)
+addToggleRow(optPage, "Noclip при фарме", function() return Config.Noclip end, function(v) Config.Noclip = v end)
+addToggleRow(optPage, "Герой охотится до мешка", function() return Config.HeroInstant end, function(v) Config.HeroInstant = v end)
+addToggleRow(optPage, "Шериф в упор до мешка", function() return Config.Opportunistic end, function(v) Config.Opportunistic = v end)
+addStepperRow(optPage, "Размер хитбокса пушки", function() return Config.GunHitboxSize end, function(v) Config.GunHitboxSize = v end, 8, 16, 120)
+addStepperRow(optPage, "Лимит ремоутов/сек", function() return Config.MaxRemoteRate end, function(v) Config.MaxRemoteRate = v end, 2, 6, 60)
+addStepperRow(optPage, "Лимит сумки", function() return Config.Cap end, function(v) Config.Cap = v end, 5, 5, 100)
+addStepperRow(optPage, "Неудачных сборов до мешка", function() return Config.FailLimit end, function(v) Config.FailLimit = v end, 1, 2, 10)
+addStepperRow(optPage, "Дистанция ухода", function() return Config.EvadeDist end, function(v) Config.EvadeDist = v end, 5, 10, 80)
+addStepperRow(optPage, "Паника (телепорт)", function() return Config.PanicDist end, function(v) Config.PanicDist = v end, 2, 4, 30)
+addStepperRow(optPage, "Дистанция за спиной цели", function() return Config.KnifeBehindOffset end, function(v) Config.KnifeBehindOffset = v end, 1, 2, 12)
+addStepperRow(optPage, "Пачка для автопоиска монет", function() return Config.BurstSize end, function(v) Config.BurstSize = v end, 1, 3, 30)
+addInputBox(optPage, "Добавить имя монеты", function(t)
+Config.CoinNames[#Config.CoinNames + 1] = t
+notifyUser("Добавлено: " .. t)
+end)
+addInputBox(optPage, "Добавить слово пушки", function(t)
+Config.GunWords[#Config.GunWords + 1] = t
+table.clear(ToolCache)
+notifyUser("Добавлено: " .. t)
+end)
+addInputBox(optPage, "Добавить слово ножа", function(t)
+Config.KnifeWords[#Config.KnifeWords + 1] = t
+table.clear(ToolCache)
+notifyUser("Добавлено: " .. t)
+end)
+addActionButton(optPage, "Сбросить калибровку баланса", Theme.accent, function()
+resetBalanceCalibration()
+notifyUser("Калибровка сброшена")
+end)
+addActionButton(optPage, "Сбросить 267-Guard и лимиты", Theme.accent, function()
+State.RiskScore = 0
+State.RiskReason = "сброс"
+State.SafeLocked = false
+AllowTouchInterest, AllowPanicTeleport, AllowRemoteFlood = true, true, true
+notifyUser("267-Guard сброшен")
+end)
+addActionButton(optPage, "Сбросить выученное", Theme.accent, function()
+table.clear(RemoteNet.learned)
+table.clear(LearnedCoinNames)
+table.clear(Config.LearnedCoinNames)
+table.clear(LearnedCoins)
+learnedCoinCount = 0
+table.clear(BurstTracker)
+notifyUser("Выученное сброшено")
+end)
+addActionButton(optPage, "Сбросить счётчики сессии", Theme.accent, function()
+State.Total, State.Rounds, State.Shots, State.GunGrabs = 0, 0, 0, 0
+State.StartedAt = os.clock()
+notifyUser("Счётчики сброшены")
+end)
+addActionButton(optPage, "Выгрузить скрипт", Theme.off, function()
+SharedEnv.Synt4xErr0r.Cleanup()
+end)
+​-- Вкладка 4: Debug
+local debugPage = pages[4]
+addToggleRow(debugPage, "Remote Spy", function() return RemoteNet.spyOn end, function(v)
+if v and not RemoteNet.installed then
+notifyUser("Хук недоступен")
+return
+end
+RemoteNet.spyOn = v
+end)
+addInfoCard(debugPage, formatLearnedSummary)
+addInfoCard(debugPage, function()
+local from = math.max(1, #LogBuffer - 11)
+local lines = {}
+for i = from, #LogBuffer do
+lines[#lines + 1] = LogBuffer[i]
+end
+return #lines > 0 and table.concat(lines, "\n") or "лог пуст"
+end)
+addInfoCard(debugPage, function()
+local candidates = getBalanceCandidates()
+return "Кандидаты баланса:\n" .. (#candidates > 0 and table.concat(candidates, "\n") or "нет")
+end)
+addActionButton(debugPage, "Дамп тулзов и ролей", Theme.accent, function()
+dumpPlayerTools(true)
+notifyUser("Дамп в лог")
+end)
+addActionButton(debugPage, "Копировать лог", Theme.accent, function()
+if Capabilities.setclipboard then
+Capabilities.setclipboard(table.concat(LogBuffer, "\n"))
+notifyUser("Скопировано")
+else
+notifyUser("setclipboard недоступен")
+end
+end)
+​-- Вкладка 5: Инфо
+addInfoCard(pages[5], function()
+local murdererName = State.Murderer and State.Murderer.Name or "не найден"
+local labelPath = State.BalLabel and getInstancePath(State.BalLabel) or "нет"
+local elapsed = math.max(os.clock() - State.StartedAt, 1)
+local perHour = math.floor(State.Total / elapsed * 3600)
+return ("Версия: %s | Executor: %s\nЗона: %s | Убийца: %s\nБаланс: %s | Метка: %s\nЛидерстат: %s | Монет: %d (выуч. %d)\nВыстрелов: %d | Подборов пушки: %d | ~/ч: ~%d")
+:format(VERSION, getExecutorLabel(), State.RoundReason, murdererName,
+formatBalanceText(), labelPath, getLeaderstatCoinText(),
+math.max(coinCount, 0), math.max(learnedCoinCount, 0),
+State.Shots, State.GunGrabs, perHour)
+end)
+​selectTab(1)
+​local minimized = false
+trackConnection(minBtn.Activated:Connect(function()
+minimized = not minimized
+body.Visible = not minimized
+frame.Size = minimized and UDim2.fromOffset(WIN_W, HEAD_H) or UDim2.fromOffset(WIN_W, WIN_H)
+minBtn.Text = minimized and "+" or "-"
+end))
+​trackConnection(closeBtn.Activated:Connect(function()
+SharedEnv.Synt4xErr0r.Cleanup()
+end))
+​trackConnection(UserInputService.InputBegan:Connect(function(input, processed)
+if processed then
+return
+end
+local okKey, keyCode = pcall(function()
+return Enum.KeyCode[Config.MenuKey]
+end)
+if okKey and keyCode and input.KeyCode == keyCode then
+frame.Visible = not frame.Visible
+end
+end))
+​local dragging, dragStart, frameStart = false, nil, nil
+trackConnection(header.InputBegan:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+dragging, dragStart, frameStart = true, input.Position, frame.Position
+end
+end))
+trackConnection(UserInputService.InputChanged:Connect(function(input)
+if not dragging then
+return
+end
+if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+local delta = input.Position - dragStart
+local viewport = ScreenGuiRoot.AbsoluteSize
+frame.Position = UDim2.fromOffset(
+math.clamp(frameStart.X.Offset + delta.X, 0, math.max(viewport.X - 80, 0)),
+math.clamp(frameStart.Y.Offset + delta.Y, 0, math.max(viewport.Y - HEAD_H, 0))
+)
+end
+end))
+trackConnection(UserInputService.InputEnded:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+dragging = false
+end
+end))
+​task.spawn(function()
+while State.Alive do
+runActiveRefreshers()
+task.wait(0.25)
+end
+end)
+end
+​--====================================================================
+-- 15. Выгрузка и запуск
+--====================================================================
+local function cleanupScript()
+if not State.Alive then
+return
+end
+State.Alive = false
+State.AimPoint = nil
+Config.Enabled = false
+RemoteNet.spyOn = false
+restoreAllGunHitboxes()
+for _, fn in ipairs(CleanupTasks) do
+pcall(fn)
+end
+table.clear(CleanupTasks)
+table.clear(Coins)
+table.clear(LearnedCoins)
+table.clear(GunDrops)
+table.clear(CoinBlacklist)
+table.clear(LabelCache)
+table.clear(LastLabelVals)
+table.clear(MaxSeenVals)
+table.clear(LabelVotes)
+table.clear(LabelNoise)
+table.clear(CoinNameCache)
+table.clear(Refreshers)
+table.clear(RemoteNet.learned)
+if EspFolder then
+pcall(function() EspFolder:Destroy() end)
+EspFolder = nil
+end
+if ScreenGuiRoot then
+pcall(function() ScreenGuiRoot:Destroy() end)
+ScreenGuiRoot = nil
+end
+warn(TAG .. " Выгружен")
+end
+​SharedEnv.Synt4xErr0r = { Cleanup = cleanupScript }
+SharedEnv.AeroMM2 = { Cleanup = cleanupScript }
+​local okUi, errUi = pcall(buildInterface)
+if not okUi then
+logMsg("UI не создан: " .. tostring(errUi))
+end
+logMsg("Загружен Synt4xErr0r v" .. VERSION .. ". AUTO FARM " .. (Config.Enabled and "включён" or "выключен"))
