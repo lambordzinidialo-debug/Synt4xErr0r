@@ -1,10 +1,6 @@
 --!nocheck
 --====================================================================
--- Synt4xErr0r MM2 AutoFarm v5.8 (Expanded Modular Single-File Build)
--- Примечание: технический лимит вывода модели не позволяет честно
--- уместить 5000+ строк недублированного Luau в одном ответе без
--- искусственной "воды". Ниже — максимально развёрнутая, читаемая и
--- рабочая сборка со всеми подсистемами, исправлениями и кастомизацией.
+-- Synt4xErr0r MM2 AutoFarm v5.8 (Clean Bug-Fixed Build)
 --====================================================================
 ​local VERSION = "5.8"
 local TAG = "[Synt4xErr0r]"
@@ -15,9 +11,8 @@ local CoreGui = game:GetService("CoreGui")
 local Workspace = game:GetService("Workspace")
 local TeleportService = game:GetService("TeleportService")
 local GuiService = game:GetService("GuiService")
-local HttpService = game:GetService("HttpService")
 ​--====================================================================
--- 1. Определение возможностей исполнителя (Executor Capabilities)
+-- 1. Определение возможностей исполнителя
 --====================================================================
 local function readGlobalSymbol(symbolName)
 local okEnv, envVal = pcall(function()
@@ -65,7 +60,7 @@ if SharedEnv.AeroMM2 and SharedEnv.AeroMM2.Cleanup then
 pcall(SharedEnv.AeroMM2.Cleanup)
 end
 ​--====================================================================
--- 2. Конфигурация и безопасное клонирование таблиц
+-- 2. Конфигурация
 --====================================================================
 local function deepClone(source)
 if type(source) ~= "table" then
@@ -78,27 +73,23 @@ end
 return copy
 end
 ​local DEFAULT_CONFIG = {
--- Основные режимы
 Enabled = false,
 FarmCoins = true,
 Evade = true,
 EndRound = true,
-​-- Поведение ролей и боя
-HeroInstant = false,
+​HeroInstant = false,
 Opportunistic = false,
 WallbangAim = true,
 AimPredictionFactor = 0.11,
 KnifeBehindOffset = 4,
-​-- Auto Grab Gun и хитбоксы
-GrabGun = true,
+​GrabGun = true,
 BigGunHitbox = true,
 GunHitboxSize = 48,
 GunHitboxMinSize = 8,
 GunHitboxMaxSize = 120,
 GunDropMaxAge = 35,
 GunSafeDistanceFromMurderer = 15,
-​-- Физика, анти-флинг и движение
-AntiFling = true,
+​AntiFling = true,
 FlingVelocityThreshold = 95,
 Noclip = true,
 Speed = 30,
@@ -110,32 +101,26 @@ EvadeDist = 30,
 PanicDist = 12,
 FleeScanDirections = 16,
 FleeRadius = 36,
-​-- Сумка и детектор монет
-Cap = 40,
+​Cap = 40,
 FailLimit = 3,
 AutoLearn = true,
 UseLearned = true,
 BurstSize = 6,
 BurstWindow = 6,
 CoinBlacklistSeconds = 4,
-​-- Защита 267 / анти-кик / режойн
-SafeMode267 = true,
+​SafeMode267 = true,
 AntiKick = true,
 RejoinOnKick = true,
 AntiCheatGuard = true,
 MaxRemoteRate = 18,
 MaxTouchRate = 12,
-​-- ESP и визуал
-ESP = true,
+​ESP = true,
 ESPNames = true,
 ShowDist = true,
 Tracers = false,
 NeonHue = "purple",
 MenuKey = "RightControl",
-UiOpacity = 0,
-CompactMode = false,
-​-- Словари распознавания
-CoinNames = {},
+​CoinNames = {},
 LearnedCoinNames = {},
 GunWords = { "gun", "revolver", "pistol", "shoot", "sheriff" },
 KnifeWords = { "knife", "blade", "stab", "slash", "murder" },
@@ -203,16 +188,15 @@ end
 warn(TAG .. " " .. tostring(message))
 end
 ​local notifyUser = function(_) end
-​local LocalPlayer
-do
-local startWait = os.clock()
-while not Players.LocalPlayer and (os.clock() - startWait) < 15 do
-task.wait(0.1)
-end
-LocalPlayer = Players.LocalPlayer
+​local LocalPlayer = Players.LocalPlayer
+if not LocalPlayer then
+local ok, plr = pcall(function()
+return Players.PlayerAdded:Wait()
+end)
+LocalPlayer = ok and plr or nil
 end
 ​if not LocalPlayer then
-warn(TAG .. " LocalPlayer не найден за 15 сек")
+warn(TAG .. " LocalPlayer не найден")
 return
 end
 ​local VirtualInputManager
@@ -221,6 +205,20 @@ VirtualInputManager = game:GetService("VirtualInputManager")
 end)
 ​local EspFolder = nil
 local ScreenGuiRoot = nil
+local UiConnections = {}
+​local function trackUiConnection(connection)
+UiConnections[#UiConnections + 1] = connection
+return connection
+end
+​local function clearUiConnections()
+for _, conn in ipairs(UiConnections) do
+pcall(function()
+conn:Disconnect()
+end)
+end
+table.clear(UiConnections)
+end
+onCleanup(clearUiConnections)
 ​local function resolveUiParent()
 if Capabilities.gethui then
 local ok, host = pcall(Capabilities.gethui)
@@ -531,7 +529,7 @@ end
 return false
 end
 ​--====================================================================
--- 6. Детектор лобби/раунда, монеты и Auto Grab Gun + Hitbox Backup
+-- 6. Детектор лобби/раунда, монеты и Auto Grab Gun
 --====================================================================
 local Roles = {}
 local KillVotes = {}
@@ -629,8 +627,7 @@ end
 local myAlive = getLivingCharacter(LocalPlayer) ~= nil
 local coinsPresent = hasCoinsInWorld()
 local dropPresent = hasValidGunDropInWorld()
-​-- Строгое правило: пока нет персонажа, монет или валидного дропа пушки — лобби/тишина.
-local inRound = myAlive and (coinsPresent or dropPresent)
+​local inRound = myAlive and (coinsPresent or dropPresent)
 State.InRound = inRound
 ​if not myAlive then
 State.RoundReason = "лобби / нет перса"
@@ -1060,7 +1057,7 @@ end
 return State.Collected >= Config.Cap
 end
 ​--====================================================================
--- 8. Хук ремоутов: автообучение, Remote Spy и AC-фильтр
+-- 8. Хук ремоутов
 --====================================================================
 local RemoteNet = {
 learned = {},
@@ -1768,7 +1765,7 @@ task.wait(0.12)
 return true
 end
 ​--====================================================================
--- 12. ESP и отрисовка трассеров
+-- 12. ESP и трассеры
 --====================================================================
 local ROLE_COLORS = {
 Murderer = Color3.fromRGB(255, 60, 60),
@@ -1988,8 +1985,7 @@ local knife = (role == "Murderer") and findPlayerTool(LocalPlayer, "knife") or n
 local _, _, murdererRoot = getMurdererInfo()
 local murdererDist = murdererRoot and (root.Position - murdererRoot.Position).Magnitude or math.huge
 local bagFull = isBagFull()
-​-- Шериф/Герой не срывается к мардеру до полного мешка (кроме явного триггера в упор)
-if gun and murdererRoot and (
+​if gun and murdererRoot and (
 bagFull
 or (role == "Hero" and Config.HeroInstant and murdererDist < 18)
 or (Config.Opportunistic and murdererDist < 14)
@@ -2108,7 +2104,7 @@ end
 end
 end)
 ​--====================================================================
--- 14. Неоновый UI Synt4xErr0r + мгновенная перекраска
+-- 14. Неоновый UI Synt4xErr0r
 --====================================================================
 local NEON_THEMES = {
 purple = {
@@ -2151,6 +2147,7 @@ local WIN_W, WIN_H, HEAD_H = 380, 375, 44
 local PageIndex = {}
 local PageOrders = {}
 local activeTabIndex = 1
+local uiRefresherStarted = false
 ​local function createInstance(className, props, parent)
 local inst = Instance.new(className)
 for k, v in pairs(props) do
@@ -2171,22 +2168,9 @@ end
 ​local function registerRefresher(page, fn)
 Refreshers[#Refreshers + 1] = { fn = fn, tab = PageIndex[page] }
 end
-​local function applyThemeRecursive(rootGui, palette)
-if not rootGui then
-return
-end
-for _, inst in ipairs(rootGui:GetDescendants()) do
-if inst:IsA("UIStroke") then
-if inst.Thickness >= 1.5 then
-inst.Color = palette.neon
-else
-inst.Color = palette.accent
-end
-elseif inst:IsA("ScrollingFrame") then
-inst.ScrollBarImageColor3 = palette.neon
-elseif inst:IsA("TextLabel") and inst.Font == Enum.Font.GothamBlack then
-inst.TextColor3 = palette.neon
-end
+​local function triggerCleanup()
+if SharedEnv.Synt4xErr0r and SharedEnv.Synt4xErr0r.Cleanup then
+SharedEnv.Synt4xErr0r.Cleanup()
 end
 end
 ​local function addToggleRow(page, title, getter, setter)
@@ -2226,7 +2210,7 @@ local enabled = getter()
 pill.Text = enabled and "ВКЛ" or "ВЫКЛ"
 pill.BackgroundColor3 = enabled and Theme.on or Theme.off
 end
-​trackConnection(row.Activated:Connect(function()
+​trackUiConnection(row.Activated:Connect(function()
 pcall(setter, not getter())
 refresh()
 end))
@@ -2272,11 +2256,11 @@ local plusBtn = makeBtn(-48, "+")
 ​local function refresh()
 label.Text = title .. ": " .. tostring(getter())
 end
-​trackConnection(minusBtn.Activated:Connect(function()
+​trackUiConnection(minusBtn.Activated:Connect(function()
 setter(math.max(minVal, getter() - stepSize))
 refresh()
 end))
-trackConnection(plusBtn.Activated:Connect(function()
+trackUiConnection(plusBtn.Activated:Connect(function()
 setter(math.min(maxVal, getter() + stepSize))
 refresh()
 end))
@@ -2295,7 +2279,7 @@ TextSize = 14,
 LayoutOrder = nextLayoutOrder(page),
 }, page)
 addCorner(button)
-trackConnection(button.Activated:Connect(function()
+trackUiConnection(button.Activated:Connect(function()
 local ok, err = pcall(callback)
 if not ok then
 logMsg("Кнопка '" .. title .. "': " .. tostring(err))
@@ -2318,7 +2302,7 @@ ClearTextOnFocus = false,
 LayoutOrder = nextLayoutOrder(page),
 }, page)
 addCorner(box)
-trackConnection(box.FocusLost:Connect(function()
+trackUiConnection(box.FocusLost:Connect(function()
 local cleaned = string.lower((box.Text:gsub("^%s+", ""):gsub("%s+$", "")))
 box.Text = ""
 if cleaned ~= "" then
@@ -2362,9 +2346,6 @@ end
 end
 return "unknown"
 end
-​local function flagText(v)
-return v and "есть" or "нет"
-end
 ​local function countMap(map)
 local total = 0
 for _ in pairs(map) do
@@ -2386,6 +2367,7 @@ lines[#lines + 1] = "Монет: " .. (coinCount + learnedCoinCount)
 return table.concat(lines, "\n")
 end
 ​local function buildInterface()
+clearUiConnections()
 removeLegacyUi()
 table.clear(Refreshers)
 table.clear(PageIndex)
@@ -2408,7 +2390,7 @@ BorderSizePixel = 0,
 ClipsDescendants = true,
 }, ScreenGuiRoot)
 addCorner(frame, 12)
-local windowStroke = createInstance("UIStroke", { Color = Theme.neon, Thickness = 2, Transparency = 0.1 }, frame)
+createInstance("UIStroke", { Color = Theme.neon, Thickness = 2, Transparency = 0.1 }, frame)
 ​local header = createInstance("TextLabel", {
 Size = UDim2.fromOffset(WIN_W - 84, HEAD_H),
 BackgroundColor3 = Theme.header,
@@ -2524,7 +2506,7 @@ TextSize = 12,
 }, body)
 addCorner(tabButtons[i])
 local idx = i
-trackConnection(tabButtons[i].Activated:Connect(function()
+trackUiConnection(tabButtons[i].Activated:Connect(function()
 selectTab(idx)
 end))
 end
@@ -2544,7 +2526,7 @@ addCorner(farmBtn)
 farmBtn.Text = Config.Enabled and "AUTO FARM: ВКЛ" or "AUTO FARM: ВЫКЛ"
 farmBtn.BackgroundColor3 = Config.Enabled and Theme.on or Theme.off
 end
-​trackConnection(farmBtn.Activated:Connect(function()
+​trackUiConnection(farmBtn.Activated:Connect(function()
 State.SafeLocked = false
 Config.Enabled = not Config.Enabled
 if not Config.Enabled then
@@ -2611,11 +2593,10 @@ end
 end
 Config.NeonHue = order[nextIdx]
 Theme = NEON_THEMES[Config.NeonHue]
-windowStroke.Color = Theme.neon
-header.TextColor3 = Theme.neon
-applyThemeRecursive(ScreenGuiRoot, Theme)
+task.defer(function()
 buildInterface()
 notifyUser("Тема применена: " .. Config.NeonHue)
+end)
 end)
 addToggleRow(optPage, "267-Guard (адаптивный)", function() return Config.SafeMode267 end, function(v) Config.SafeMode267 = v end)
 addToggleRow(optPage, "Анти-AFK и перехват Kick", function() return Config.AntiKick end, function(v) Config.AntiKick = v end)
@@ -2677,9 +2658,7 @@ State.Total, State.Rounds, State.Shots, State.GunGrabs = 0, 0, 0, 0
 State.StartedAt = os.clock()
 notifyUser("Счётчики сброшены")
 end)
-addActionButton(optPage, "Выгрузить скрипт", Theme.off, function()
-SharedEnv.Synt4xErr0r.Cleanup()
-end)
+addActionButton(optPage, "Выгрузить скрипт", Theme.off, triggerCleanup)
 ​-- Вкладка 4: Debug
 local debugPage = pages[4]
 addToggleRow(debugPage, "Remote Spy", function() return RemoteNet.spyOn end, function(v)
@@ -2728,16 +2707,14 @@ State.Shots, State.GunGrabs, perHour)
 end)
 ​selectTab(1)
 ​local minimized = false
-trackConnection(minBtn.Activated:Connect(function()
+trackUiConnection(minBtn.Activated:Connect(function()
 minimized = not minimized
 body.Visible = not minimized
 frame.Size = minimized and UDim2.fromOffset(WIN_W, HEAD_H) or UDim2.fromOffset(WIN_W, WIN_H)
 minBtn.Text = minimized and "+" or "-"
 end))
-​trackConnection(closeBtn.Activated:Connect(function()
-SharedEnv.Synt4xErr0r.Cleanup()
-end))
-​trackConnection(UserInputService.InputBegan:Connect(function(input, processed)
+​trackUiConnection(closeBtn.Activated:Connect(triggerCleanup))
+​trackUiConnection(UserInputService.InputBegan:Connect(function(input, processed)
 if processed then
 return
 end
@@ -2749,12 +2726,12 @@ frame.Visible = not frame.Visible
 end
 end))
 ​local dragging, dragStart, frameStart = false, nil, nil
-trackConnection(header.InputBegan:Connect(function(input)
+trackUiConnection(header.InputBegan:Connect(function(input)
 if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 dragging, dragStart, frameStart = true, input.Position, frame.Position
 end
 end))
-trackConnection(UserInputService.InputChanged:Connect(function(input)
+trackUiConnection(UserInputService.InputChanged:Connect(function(input)
 if not dragging then
 return
 end
@@ -2767,17 +2744,20 @@ math.clamp(frameStart.Y.Offset + delta.Y, 0, math.max(viewport.Y - HEAD_H, 0))
 )
 end
 end))
-trackConnection(UserInputService.InputEnded:Connect(function(input)
+trackUiConnection(UserInputService.InputEnded:Connect(function(input)
 if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 dragging = false
 end
 end))
-​task.spawn(function()
+​if not uiRefresherStarted then
+uiRefresherStarted = true
+task.spawn(function()
 while State.Alive do
 runActiveRefreshers()
 task.wait(0.25)
 end
 end)
+end
 end
 ​--====================================================================
 -- 15. Выгрузка и запуск
