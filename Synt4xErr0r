@@ -1,6 +1,6 @@
 --!nocheck
--- Aero MM2 AutoFarm v5 (самообучение: ремоут выстрела, имена монет, пушка, убийца)
-local VERSION = "5.0"
+-- Aero MM2 AutoFarm v5.1 (анти-кик, анти-чит барьер, умный авто-фарм)
+local VERSION = "5.1"
 local TAG = "[Aero]"
 
 local Players = game:GetService("Players")
@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 local Workspace = game:GetService("Workspace")
+local TeleportService = game:GetService("TeleportService")
 
 ---------------------------------------------------------------------
 -- Возможности исполнителя
@@ -29,7 +30,8 @@ end
 local Caps = {}
 for _, name in ipairs({
 	"getgenv", "gethui", "firetouchinterest", "fireproximityprompt", "hookmetamethod",
-	"getnamecallmethod", "checkcaller", "newcclosure", "identifyexecutor", "setclipboard",
+	"hookfunction", "getnamecallmethod", "checkcaller", "newcclosure", "identifyexecutor",
+	"setclipboard", "queue_on_teleport", "getconnections",
 }) do
 	Caps[name] = getFn(name)
 end
@@ -41,7 +43,7 @@ if G.AeroMM2 and G.AeroMM2.Cleanup then
 end
 
 ---------------------------------------------------------------------
--- Конфиг (переживает повторный запуск)
+-- Конфиг (переживает повторный запуск и queue_on_teleport)
 ---------------------------------------------------------------------
 local function cloneTable(t)
 	local c = {}
@@ -52,27 +54,31 @@ local function cloneTable(t)
 end
 
 local DEFAULTS = {
-	Enabled = false,        -- AUTO FARM
+	Enabled = false,
 	FarmCoins = true,
 	Evade = true,
 	EndRound = true,
 	HeroInstant = true,
 	Opportunistic = true,
 	GrabGun = true,
-	AutoLearn = true,       -- самообучение
-	UseLearned = true,      -- стрелять выученным ремоутом
+	AutoLearn = true,
+	UseLearned = true,
+	AntiKick = true,
+	RejoinOnKick = true,
+	AntiCheatGuard = true,
+	ClusterFarm = true,
 	ESP = true,
 	ESPNames = true,
 	ShowDist = true,
 	Tracers = false,
 	Noclip = true,
-	Speed = 40,             -- studs/sec
-	Cap = 40,               -- лимит сумки, если метка баланса не найдена
+	Speed = 40,
+	Cap = 40,
 	FailLimit = 3,
 	BehindOffset = 4,
 	EvadeDist = 30,
 	PanicDist = 12,
-	BurstSize = 6,          -- сколько одинаковых мелких частей разом = монеты
+	BurstSize = 6,
 	BurstWindow = 6,
 	MenuKey = "RightControl",
 	CoinNames = {},
@@ -99,6 +105,9 @@ local state = {
 	Total = 0,
 	Rounds = 0,
 	Shots = 0,
+	BlockedKicks = 0,
+	BlockedAC = 0,
+	RejoinQueued = false,
 	BagFlag = false,
 	AimPoint = nil,
 	Murderer = nil,
@@ -118,7 +127,7 @@ local function onCleanup(fn)
 end
 
 local function track(conn)
-	onCleanup(function() conn:Disconnect() end)
+	onCleanup(function() pcall(function() conn:Disconnect() end) end)
 	return conn
 end
 
@@ -188,15 +197,75 @@ local function removeOldUi()
 	end
 end
 
-pcall(function()
-	local vu = game:GetService("VirtualUser")
-	track(lp.Idled:Connect(function()
+---------------------------------------------------------------------
+-- Анти-кик и анти-чит барьер (предположение: серверный kick не обойти)
+---------------------------------------------------------------------
+local function queueRejoin(reason)
+	if not Config.RejoinOnKick or state.RejoinQueued then return end
+	if not Caps.queue_on_teleport then
+		log("queue_on_teleport недоступен: авто-режойн отключён")
+		return
+	end
+	state.RejoinQueued = true
+	local ok, err = pcall(function()
+		Caps.queue_on_teleport([[
+			local ts = game:GetService("TeleportService")
+			local lp = game:GetService("Players").LocalPlayer
+			task.wait(2)
+			pcall(function() ts:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end)
+		]])
+	end)
+	if ok then
+		log("Очередь режойна поставлена (" .. tostring(reason) .. ")")
+	else
+		state.RejoinQueued = false
+		log("Ошибка queue_on_teleport: " .. tostring(err))
+	end
+end
+
+local function setupAntiIdle()
+	pcall(function()
+		local vu = game:GetService("VirtualUser")
+		track(lp.Idled:Connect(function()
+			if not Config.AntiKick then return end
+			pcall(function()
+				vu:CaptureController()
+				vu:ClickButton2(Vector2.new())
+			end)
+		end))
+	end)
+
+	if Caps.getconnections then
 		pcall(function()
-			vu:CaptureController()
-			vu:ClickButton2(Vector2.new())
+			for _, conn in ipairs(Caps.getconnections(lp.Idled)) do
+				if conn.Disable then conn:Disable() end
+			end
 		end)
-	end))
-end)
+	end
+end
+setupAntiIdle()
+
+local function neutralizeAntiCheatSignals()
+	if not Config.AntiCheatGuard or not Caps.getconnections then return end
+	local ok, err = pcall(function()
+		local ScriptContext = game:GetService("ScriptContext")
+		for _, evName in ipairs({ "Error", "ErrorDetailed" }) do
+			local sig = ScriptContext[evName]
+			if sig then
+				for _, conn in ipairs(Caps.getconnections(sig)) do
+					if conn.Disable then
+						conn:Disable()
+						state.BlockedAC += 1
+					end
+				end
+			end
+		end
+	end)
+	if not ok then
+		log("ScriptContext guard: " .. tostring(err))
+	end
+end
+neutralizeAntiCheatSignals()
 
 ---------------------------------------------------------------------
 -- Персонажи и тулзы
@@ -345,7 +414,7 @@ end
 
 local function addGunDrop(part, why)
 	if not gunDrops[part] then
-		gunDrops[part] = true
+		gunDrops[part] = os.clock()
 		log("Пушка на земле (" .. why .. "): " .. part:GetFullName())
 	end
 end
@@ -457,6 +526,7 @@ task.spawn(function()
 	local ok, err = pcall(function()
 		local n = 0
 		for _, d in ipairs(Workspace:GetDescendants()) do
+			if not state.Alive then return end
 			if d:IsA("BasePart") then
 				local nm = string.lower(d.Name)
 				if nameIsCoin(nm) and not coins[d] and not insideCharacterOrTool(d) then
@@ -525,6 +595,7 @@ if playerGui then
 		local ok, err = pcall(function()
 			local n = 0
 			for _, d in ipairs(playerGui:GetDescendants()) do
+				if not state.Alive then return end
 				if d:IsA("TextLabel") then labelCache[d] = true end
 				n += 1
 				if n % 1000 == 0 then task.wait() end
@@ -661,11 +732,12 @@ local function isBagFull()
 end
 
 ---------------------------------------------------------------------
--- Хук ремоутов: автообучение выстрела/удара + Remote Spy
+-- Хук ремоутов: анти-кик, анти-чит, автообучение + Remote Spy
 ---------------------------------------------------------------------
 local Net = { learned = {}, learnUntil = 0, installed = false, spyOn = false, queue = {}, counts = {} }
 local HINTS = { "shoot", "stab", "slash", "fire", "attack", "throw", "gun", "knife", "hit", "kill", "damage" }
 local IGNORE = { "camera", "chat", "mouse", "move", "ping", "log", "analytic", "report", "cursor", "look" }
+local AC_HINTS = { "anticheat", "ac_", "detect", "exploit", "flagged", "ban", "kick", "report", "telemetry", "integrity" }
 
 local function instPath(inst)
 	local parts, cur, n = {}, inst, 0
@@ -675,6 +747,14 @@ local function instPath(inst)
 		n += 1
 	end
 	return table.concat(parts, ".")
+end
+
+local function isAcRemote(remote)
+	local n = string.lower(remote.Name)
+	for _, w in ipairs(AC_HINTS) do
+		if string.find(n, w, 1, true) then return true end
+	end
+	return false
 end
 
 local function remoteScore(remote)
@@ -724,17 +804,33 @@ end
 local function installHook()
 	if Net.installed then return true end
 	if not (Caps.hookmetamethod and Caps.getnamecallmethod and Caps.newcclosure) then
-		log("Хук ремоутов недоступен (нужны hookmetamethod, getnamecallmethod, newcclosure): остаётся tool:Activate()")
+		log("Хук ремоутов недоступен: остаётся tool:Activate()")
 		return false
 	end
 	local old
 	local ok, err = pcall(function()
 		old = Caps.hookmetamethod(game, "__namecall", Caps.newcclosure(function(self, ...)
 			local method = Caps.getnamecallmethod()
-			if state.Alive and (method == "FireServer" or method == "InvokeServer") then
-				local mine = Caps.checkcaller and Caps.checkcaller()
-				if not mine and typeof(self) == "Instance" then
-					local cn = self.ClassName
+			local mine = Caps.checkcaller and Caps.checkcaller()
+			if state.Alive and not mine and typeof(self) == "Instance" then
+				if Config.AntiKick and self == lp and (method == "Kick" or method == "kick") then
+					state.BlockedKicks += 1
+					task.defer(log, "Блок клиентского Kick: " .. tostring((...)))
+					task.defer(queueRejoin, "client_kick")
+					return nil
+				end
+				if Config.AntiCheatGuard and self == TeleportService and (method == "Teleport" or method == "TeleportToPlaceInstance") then
+					state.BlockedAC += 1
+					task.defer(log, "Блок авто-телепорта AC: " .. method)
+					return nil
+				end
+				local cn = self.ClassName
+				if method == "FireServer" or method == "InvokeServer" then
+					if Config.AntiCheatGuard and (cn == "RemoteEvent" or cn == "RemoteFunction") and isAcRemote(self) then
+						state.BlockedAC += 1
+						task.defer(log, "Блок AC ремоута: " .. instPath(self))
+						return nil
+					end
 					if cn == "RemoteEvent" or cn == "RemoteFunction" then
 						task.defer(onRemoteCall, self, method, ...)
 					end
@@ -748,7 +844,7 @@ local function installHook()
 		return false
 	end
 	Net.installed = true
-	log("Хук ремоутов установлен (обучение выстрела по реальному клику)")
+	log("Хук __namecall установлен (анти-кик, анти-чит, автообучение)")
 	return true
 end
 
@@ -832,6 +928,7 @@ end)
 ---------------------------------------------------------------------
 -- Роли
 ---------------------------------------------------------------------
+local roles = roles
 local function computeRoles()
 	local newRoles = {}
 	local murderer
@@ -1032,7 +1129,7 @@ local function useTool(tool)
 end
 
 ---------------------------------------------------------------------
--- Движение и сбор
+-- Движение и умный сбор (кластеры + штраф за угрозу)
 ---------------------------------------------------------------------
 local touchErrLogged = false
 local function touchPart(root, part)
@@ -1069,7 +1166,7 @@ end
 
 local function pickCoin(rootPos, mRoot)
 	local set = coinSet()
-	local best, bestDist
+	local candidates = {}
 	local now = os.clock()
 	for part in pairs(set) do
 		if not part.Parent then
@@ -1086,10 +1183,36 @@ local function pickCoin(rootPos, mRoot)
 					end
 				end
 				if safe then
-					local d = (pos - rootPos).Magnitude
-					if not bestDist or d < bestDist then best, bestDist = part, d end
+					candidates[#candidates + 1] = { part = part, pos = pos, dist = (pos - rootPos).Magnitude }
 				end
 			end
+		end
+	end
+	if #candidates == 0 then return nil end
+	if not Config.ClusterFarm then
+		table.sort(candidates, function(a, b) return a.dist < b.dist end)
+		return candidates[1].part
+	end
+
+	local best, bestScore = nil, -math.huge
+	local limit = math.min(#candidates, 36)
+	table.sort(candidates, function(a, b) return a.dist < b.dist end)
+	for i = 1, limit do
+		local c = candidates[i]
+		local neighbors = 0
+		for j = 1, limit do
+			if i ~= j and (candidates[j].pos - c.pos).Magnitude < 16 then
+				neighbors += 1
+			end
+		end
+		local murderBonus = 0
+		if mRoot then
+			local md = (c.pos - mRoot.Position).Magnitude
+			murderBonus = math.clamp((md - Config.EvadeDist) * 0.4, 0, 25)
+		end
+		local score = neighbors * 14 + murderBonus - c.dist * 0.85
+		if score > bestScore then
+			best, bestScore = c.part, score
 		end
 	end
 	return best
@@ -1235,8 +1358,9 @@ end
 
 local function grabGun(root)
 	local best, bestDist
-	for part in pairs(gunDrops) do
-		if not part.Parent then
+	local now = os.clock()
+	for part, addedAt in pairs(gunDrops) do
+		if not part.Parent or now - addedAt > 35 then
 			gunDrops[part] = nil
 		else
 			local d = (part.Position - root.Position).Magnitude
@@ -1891,10 +2015,12 @@ local function buildUi()
 	refreshFarm()
 
 	addInfo(main, function()
-		return ("Статус: %s\nРоль: %s\nБаланс: %s\nСобрано за раунд: %d | за сессию: %d | раундов: %d")
-			:format(state.Status, state.Role, balanceText(), state.Collected, state.Total, state.Rounds)
+		return ("Статус: %s\nРоль: %s\nБаланс: %s\nСобрано: %d | сессия: %d | раундов: %d\nБлок Kick: %d | AC: %d")
+			:format(state.Status, state.Role, balanceText(), state.Collected, state.Total, state.Rounds,
+				state.BlockedKicks, state.BlockedAC)
 	end)
 	addToggle(main, "Фарм монет", function() return Config.FarmCoins end, function(v) Config.FarmCoins = v end)
+	addToggle(main, "Умные кластеры монет", function() return Config.ClusterFarm end, function(v) Config.ClusterFarm = v end)
 	addToggle(main, "Уход от убийцы", function() return Config.Evade end, function(v) Config.Evade = v end)
 	addToggle(main, "Завершать раунд по роли", function() return Config.EndRound end, function(v) Config.EndRound = v end)
 	addStepper(main, "Скорость", function() return Config.Speed end, function(v) Config.Speed = v end, 5, 10, 200)
@@ -1912,11 +2038,17 @@ local function buildUi()
 		Config.Tracers = v
 	end)
 	addInfo(espPage, function()
-		return "Красный: Murderer (ник)\nСиний: Sheriff (ник)\nЖёлтый: Hero (ник)\nЗелёный: Innocent (без ника)\nРоль берётся из тулзов, а если чужие тулзы не видны, убийца вычисляется по убийствам рядом."
+		return "Красный: Murderer (ник)\nСиний: Sheriff (ник)\nЖёлтый: Hero (ник)\nЗелёный: Innocent (без ника)"
 	end)
 
 	-- Вкладка 3: опции
 	local opt = pages[3]
+	addToggle(opt, "Анти-кик (Idled + блок Kick)", function() return Config.AntiKick end, function(v) Config.AntiKick = v end)
+	addToggle(opt, "Авто-режойн при кике", function() return Config.RejoinOnKick end, function(v) Config.RejoinOnKick = v end)
+	addToggle(opt, "Анти-чит барьер (AC/TP)", function() return Config.AntiCheatGuard end, function(v)
+		Config.AntiCheatGuard = v
+		if v then neutralizeAntiCheatSignals() end
+	end)
 	addToggle(opt, "Самообучение (монеты, выстрел, пушка)", function() return Config.AutoLearn end, function(v) Config.AutoLearn = v end)
 	addToggle(opt, "Стрелять выученным ремоутом", function() return Config.UseLearned end, function(v) Config.UseLearned = v end)
 	addToggle(opt, "Noclip при фарме", function() return Config.Noclip end, function(v) Config.Noclip = v end)
@@ -1944,6 +2076,11 @@ local function buildUi()
 		table.clear(toolCache)
 		notify("Слово ножа добавлено: " .. t)
 	end)
+	addButton(opt, "Режойн сейчас", C.accent, function()
+		state.RejoinQueued = false
+		queueRejoin("manual")
+		TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp)
+	end)
 	addButton(opt, "Сбросить калибровку баланса", C.accent, function()
 		recalibrate()
 		notify("Калибровка сброшена")
@@ -1958,7 +2095,7 @@ local function buildUi()
 		notify("Выученное сброшено")
 	end)
 	addButton(opt, "Сбросить счётчики сессии", C.accent, function()
-		state.Total, state.Rounds, state.Shots = 0, 0, 0
+		state.Total, state.Rounds, state.Shots, state.BlockedKicks, state.BlockedAC = 0, 0, 0, 0, 0
 		state.StartedAt = os.clock()
 		notify("Счётчики сброшены")
 	end)
@@ -2003,10 +2140,11 @@ local function buildUi()
 		local label = state.BalLabel and labelPath(state.BalLabel) or "нет"
 		local elapsed = math.max(os.clock() - state.StartedAt, 1)
 		local perHour = math.floor(state.Total / elapsed * 3600)
-		return ("Версия: %s\nExecutor: %s\nfiretouchinterest: %s | VIM: %s | gethui: %s\nhookmetamethod: %s | Drawing: %s\nУбийца: %s\nБаланс: %s\nМетка: %s\nЛидерстат: %s\nМонет в кэше: %d (выученных %d)\nВыстрелов/ударов: %d\nМонет в час: ~%d")
-			:format(VERSION, executorName(), yn(Caps.firetouchinterest), yn(VIM), yn(Caps.gethui),
-				yn(Net.installed), yn(drawingOk), m, balanceText(), label, leaderstatText(),
-				math.max(coinCount, 0), math.max(learnedCount, 0), state.Shots, perHour)
+		return ("Версия: %s\nExecutor: %s\nfiretouchinterest: %s | hookmetamethod: %s | queue_tp: %s\nБлок Kick: %d | Блок AC: %d | Режойн в очереди: %s\nУбийца: %s\nБаланс: %s\nМетка: %s\nЛидерстат: %s\nМонет в кэше: %d (выученных %d)\nВыстрелов/ударов: %d\nМонет/час: ~%d")
+			:format(VERSION, executorName(), yn(Caps.firetouchinterest), yn(Net.installed),
+				yn(Caps.queue_on_teleport), state.BlockedKicks, state.BlockedAC, yn(state.RejoinQueued),
+				m, balanceText(), label, leaderstatText(), math.max(coinCount, 0), math.max(learnedCount, 0),
+				state.Shots, perHour)
 	end)
 
 	selectTab(1)
@@ -2028,7 +2166,6 @@ local function buildUi()
 		end
 	end))
 
-	-- Перетаскивание только за шапку, окно не уходит за экран
 	local dragging, dragStart, frameStart = false, nil, nil
 	track(header.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1
