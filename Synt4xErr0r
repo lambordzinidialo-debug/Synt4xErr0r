@@ -1830,8 +1830,10 @@ local function buildAnimeBackdrop(content)
 end
 
 -- Маскот внизу Sidebar. Config.mascotImageAssetId ~= nil -> показывает
--- настоящую картинку (ImageLabel); иначе — упрощённая "чиби-мордашка"
--- из фигур (не претендует на качество анимэ-иллюстрации, это фолбэк).
+-- настоящую картинку (ImageLabel, например загруженный на Roblox арт);
+-- иначе — чиби-кицунэ из Instance-фигур (уши, сиреневые волосы, катана,
+-- хвост): стилизация по мотивам присланной картинки, не копия исходного
+-- рисунка (его нельзя воспроизвести из-за авторских прав).
 local function buildMascot(sidebar)
 	local holder = create("Frame", {
 		Name = "Mascot", Size = UDim2.fromOffset(72, 72), AnchorPoint = Vector2.new(0.5, 1),
@@ -1847,44 +1849,112 @@ local function buildMascot(sidebar)
 		return holder
 	end
 
+	-- Палитра кицунэ-девочки по референсу: сиреневые волосы, белое кимоно, лисьи уши.
+	local hairColor = Color3.fromRGB(196, 173, 232)
+	local hairDark = Color3.fromRGB(168, 140, 212)
+	local eyeColor = Color3.fromRGB(118, 98, 150)
+	local kimono = Colors.white
+
+	-- Хвост (сзади, пушистый кончик), рисуется раньше головы, чтобы быть позади
+	local tail = create("Frame", {
+		Name = "Tail", Size = UDim2.fromOffset(26, 34), AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 24, 1, 4), BackgroundColor3 = hairColor, BorderSizePixel = 0, ZIndex = 10,
+		Rotation = 18,
+	}, holder)
+	addCorner(tail, 13)
+	local tailTip = create("Frame", {
+		Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0, 2),
+		BackgroundColor3 = Colors.frostWhite, BorderSizePixel = 0, ZIndex = 10,
+	}, tail)
+	addCorner(tailTip, 7)
+
+	-- Длинные пряди волос по бокам головы
+	for _, dx in ipairs({ -26, 26 }) do
+		local strand = create("Frame", {
+			Size = UDim2.fromOffset(12, 40), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, dx, 1, -30),
+			BackgroundColor3 = hairColor, BorderSizePixel = 0, ZIndex = 11,
+		}, holder)
+		addCorner(strand, 6)
+	end
+
 	local head = create("Frame", {
 		Name = "Head", Size = UDim2.fromOffset(52, 52), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1),
-		BackgroundColor3 = Colors.white, BorderSizePixel = 0, ZIndex = 12,
+		BackgroundColor3 = Color3.fromRGB(255, 240, 232), BorderSizePixel = 0, ZIndex = 12,
 	}, holder)
 	addCorner(head, 26)
-	addStroke(head, Colors.neonBright, 1.4, 0.2)
-	-- Волосы (упрощённая чёлка)
+	addStroke(head, hairDark, 1.4, 0.3)
+
+	-- Лисьи уши (ромбы под 45°, снаружи — сиреневые, внутри — светлый мех)
+	for _, dx in ipairs({ -17, 17 }) do
+		local earOuter = create("Frame", {
+			Size = UDim2.fromOffset(20, 20), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, dx, 0, -2),
+			BackgroundColor3 = hairColor, BorderSizePixel = 0, Rotation = 45, ZIndex = 11,
+		}, head)
+		local earInner = create("Frame", {
+			Size = UDim2.fromOffset(10, 10), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.58),
+			BackgroundColor3 = Colors.frostWhite, BorderSizePixel = 0, ZIndex = 11,
+		}, earOuter)
+	end
+
+	-- Чёлка
 	local hair = create("Frame", {
-		Size = UDim2.new(1, 4, 0, 20), Position = UDim2.fromOffset(-2, -6), BackgroundColor3 = Colors.neonBright,
-		BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 12,
+		Size = UDim2.new(1, 4, 0, 20), Position = UDim2.fromOffset(-2, -6), BackgroundColor3 = hairColor,
+		BorderSizePixel = 0, ZIndex = 12,
 	}, head)
 	addCorner(hair, 14)
-	-- Глаза
+	-- Прядка на боку (как заколка на референсе)
+	local clip = create("Frame", {
+		Size = UDim2.fromOffset(10, 5), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, -18, 0, 2),
+		BackgroundColor3 = Colors.frostWhite, BorderSizePixel = 0, Rotation = -20, ZIndex = 13,
+	}, head)
+	addCorner(clip, 2)
+
+	-- Глаза (сиренево-серые, со сверкающим бликом)
 	for _, dx in ipairs({ -12, 12 }) do
 		local eye = create("Frame", {
-			Size = UDim2.fromOffset(8, 10), AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, dx, 0.5, 2), BackgroundColor3 = Colors.frostWhite, BorderSizePixel = 0, ZIndex = 13,
+			Size = UDim2.fromOffset(9, 11), AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, dx, 0.5, 2), BackgroundColor3 = eyeColor, BorderSizePixel = 0, ZIndex = 13,
 		}, head)
 		addCorner(eye, 4)
+		local sparkle = create("Frame", {
+			Size = UDim2.fromOffset(3, 3), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.3, 0.3),
+			BackgroundColor3 = Colors.frostWhite, BorderSizePixel = 0, ZIndex = 14,
+		}, eye)
+		addCorner(sparkle, 2)
 	end
 	-- Румянец
 	for _, dx in ipairs({ -18, 18 }) do
 		local blush = create("Frame", {
 			Size = UDim2.fromOffset(10, 6), AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, dx, 0.5, 12), BackgroundColor3 = Colors.red, BackgroundTransparency = 0.55,
+			Position = UDim2.new(0.5, dx, 0.5, 12), BackgroundColor3 = Colors.red, BackgroundTransparency = 0.6,
 			BorderSizePixel = 0, ZIndex = 12,
 		}, head)
 		addCorner(blush, 3)
 	end
-	-- Бантик
-	local bow = create("TextLabel", {
-		Size = UDim2.fromOffset(20, 20), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 14, 0, -4),
-		BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 16, Text = "🎀", ZIndex = 13,
+
+	-- Воротник кимоно
+	local collar = create("Frame", {
+		Size = UDim2.fromOffset(34, 10), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, -4),
+		BackgroundColor3 = kimono, BorderSizePixel = 0, ZIndex = 10,
 	}, head)
+	addCorner(collar, 5)
+
+	-- Катана за спиной (рукоять + тонкое лезвие)
+	local katana = create("Frame", {
+		Size = UDim2.fromOffset(6, 46), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(1, -4, 0, 2),
+		BackgroundColor3 = Color3.fromRGB(226, 229, 235), BorderSizePixel = 0, Rotation = 24, ZIndex = 9,
+	}, head)
+	addCorner(katana, 3)
+	local katanaHandle = create("Frame", {
+		Size = UDim2.fromOffset(8, 10), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 1),
+		BackgroundColor3 = Color3.fromRGB(70, 50, 90), BorderSizePixel = 0, ZIndex = 9,
+	}, katana)
+	addCorner(katanaHandle, 2)
+
 	-- "Машущая" рука — короткая полоска, качается покачиванием holder'а целиком
 	local wave = create("Frame", {
 		Size = UDim2.fromOffset(8, 22), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(1, 2, 0.55, 0),
-		BackgroundColor3 = Colors.white, BorderSizePixel = 0, ZIndex = 11,
+		BackgroundColor3 = kimono, BorderSizePixel = 0, ZIndex = 11,
 	}, head)
 	addCorner(wave, 4)
 
