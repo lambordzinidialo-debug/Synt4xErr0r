@@ -412,18 +412,58 @@ local ICON_BUILDERS = {
 	end,
 }
 
-local function buildCategoryIcon(parent, category, color)
-	local box = create("Frame", {
-		Name = "Icon", Size = UDim2.fromOffset(22, 22), Position = UDim2.fromOffset(9, 10), BackgroundTransparency = 1,
-		ZIndex = 20,
+-- Цветные пары для градиентных бейджей — каждая категория получает свой
+-- узнаваемый цвет (а не один общий тон), чтобы вкладки читались с первого
+-- взгляда, как у цветных наборов иконок (Notion/iOS-style app badges).
+local CATEGORY_BADGE = {
+	Movement = { Color3.fromRGB(255, 165, 92), Color3.fromRGB(255, 99, 72) },
+	Emotes = { Color3.fromRGB(255, 141, 203), Color3.fromRGB(236, 72, 153) },
+	Camera = { Color3.fromRGB(96, 165, 250), Color3.fromRGB(37, 99, 235) },
+	["Player Labels"] = { Color3.fromRGB(45, 212, 191), Color3.fromRGB(13, 148, 136) },
+	["HUD Panels"] = { Color3.fromRGB(167, 139, 250), Color3.fromRGB(124, 58, 237) },
+	["Role Info"] = { Color3.fromRGB(244, 114, 182), Color3.fromRGB(190, 24, 120) },
+	Visuals = { Color3.fromRGB(94, 234, 212), Color3.fromRGB(13, 148, 170) },
+	Defense = { Color3.fromRGB(110, 231, 160), Color3.fromRGB(22, 163, 74) },
+	Utility = { Color3.fromRGB(253, 224, 71), Color3.fromRGB(217, 164, 6) },
+	Settings = { Color3.fromRGB(148, 163, 220), Color3.fromRGB(79, 90, 150) },
+	["Radar & Intel"] = { Color3.fromRGB(129, 140, 248), Color3.fromRGB(79, 70, 229) },
+	Input = { Color3.fromRGB(216, 160, 255), Color3.fromRGB(162, 60, 240) },
+	Audio = { Color3.fromRGB(251, 146, 196), Color3.fromRGB(219, 39, 119) },
+	["Info Panels"] = { Color3.fromRGB(103, 207, 253), Color3.fromRGB(2, 132, 199) },
+	["Theme & Style"] = { Color3.fromRGB(253, 186, 116), Color3.fromRGB(236, 72, 153) },
+	["Splash & Background"] = { Color3.fromRGB(253, 224, 140), Color3.fromRGB(245, 158, 11) },
+	["Murderer Role Tools"] = { Color3.fromRGB(252, 129, 129), Color3.fromRGB(185, 28, 28) },
+	["Sheriff Role Tools"] = { Color3.fromRGB(125, 180, 255), Color3.fromRGB(29, 78, 216) },
+	["Innocent Role Tools"] = { Color3.fromRGB(134, 239, 190), Color3.fromRGB(16, 185, 129) },
+}
+
+local function buildCategoryIcon(parent, category, _color)
+	local pair = CATEGORY_BADGE[category] or { Colors.neon, Colors.neonBright }
+	local badge = create("Frame", {
+		Name = "Badge", Size = UDim2.fromOffset(26, 26), Position = UDim2.fromOffset(8, 8),
+		BackgroundColor3 = pair[1], BorderSizePixel = 0, ZIndex = 20,
 	}, parent)
+	addCorner(badge, 9)
+	addGradient(badge, pair[1], pair[2], 125)
+	addStroke(badge, Colors.white, 1, 0.78)
+	-- Глянцевый блик сверху-слева — ощущение "готовой" полированной иконки
+	local shine = create("Frame", {
+		Size = UDim2.fromOffset(15, 7), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(9, 7),
+		BackgroundColor3 = Colors.white, BackgroundTransparency = 0.55, BorderSizePixel = 0, Rotation = -18, ZIndex = 21,
+	}, badge)
+	addCorner(shine, 4)
+
+	local box = create("Frame", {
+		Name = "Icon", Size = UDim2.fromOffset(22, 22), Position = UDim2.fromOffset(2, 2), BackgroundTransparency = 1,
+		ZIndex = 22,
+	}, badge)
 	local builder = ICON_BUILDERS[category]
 	if builder then
-		safeCall("icon " .. category, builder, box, color)
+		safeCall("icon " .. category, builder, box, Colors.white)
 	else
-		iconRing(box, 14, 11, 11, color, 1.6)
+		iconRing(box, 14, 11, 11, Colors.white, 1.8)
 	end
-	return box
+	return badge
 end
 
 function UI.tween(target, props, duration, style, direction)
@@ -603,13 +643,6 @@ local function updateWinterAndSplashVisuals(dt)
 
 	if not State.ui.mainPanel or not State.ui.mainPanel.Visible then
 		return -- закрытое меню НЕ анимируем (Vivo 1901)
-	end
-
-	if State.ui.mascot and State.ui.mascot.Parent then
-		State.ui.mascot.Rotation = math.sin(t * 1.6) * 3
-	end
-	if State.ui.mascotWave and State.ui.mascotWave.Parent then
-		State.ui.mascotWave.Rotation = math.sin(t * 2.2) * 9
 	end
 
 	local twinkle = State.ui.bgTwinkle or {}
@@ -1907,12 +1940,8 @@ function UI.setMenu(open)
 end
 
 -- ────────────────────────────────────────────────────────────
--- 10. ANIME-ФОН (пастельное небо, облака, сакура, звёзды) + маскот
---     Реальных иллюстраций аниме-девочек нет: нет инструмента генерации
---     изображений и нет assetId готового арта (рисовать такое через
---     Instance.new нельзя — получится только плоская абстрактная форма).
---     Config.mascotImageAssetId ниже — подставь сюда свой assetId
---     декали/ImageLabel с настоящей иллюстрацией, если он есть.
+-- 10. ANIME-ФОН (пастельное небо, облака, сакура, звёзды)
+--     Маскота нет: ни в сайдбаре, ни где-либо ещё.
 -- ────────────────────────────────────────────────────────────
 -- HEX из промпта: лавандовый/розовый/мятный/кремовый — заданы явно.
 -- Четыре темы фона ниже — ПРЕДПОЛОЖЕНИЕ (в промпте нет готовых пар
@@ -2034,91 +2063,6 @@ local function buildAnimeBackdrop(content)
 	State.ui.bg = bg
 	State.ui.backdrop = root
 	return root
-end
-
--- Маскот внизу Sidebar. Config.mascotImageAssetId ~= nil -> показывает
--- настоящую картинку (ImageLabel, например твоя загруженная на Roblox
--- картинка); иначе — оригами-журавлик из Instance-фигур: декоративный
--- элемент в стиле темы (сакура/пастель), без персонажей.
-local function buildMascot(sidebar)
-	local holder = create("Frame", {
-		Name = "Mascot", Size = UDim2.fromOffset(72, 72), AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -8), BackgroundTransparency = 1, ZIndex = 12,
-	}, sidebar)
-
-	if Config.mascotImageAssetId ~= nil then
-		local image = create("ImageLabel", {
-			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit,
-			Image = "rbxassetid://" .. tostring(Config.mascotImageAssetId), ZIndex = 12,
-		}, holder)
-		State.ui.mascot = holder
-		return holder
-	end
-
-	local paper = Color3.fromRGB(255, 248, 240) -- кремовая бумага
-	local fold = Color3.fromRGB(196, 173, 232) -- сиреневая линия сгиба
-
-	-- Хвост (задняя часть журавлика, рисуется первым — будет позади корпуса)
-	local tail = create("Frame", {
-		Name = "Tail", Size = UDim2.fromOffset(30, 30), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 20, 0.5, 10), BackgroundColor3 = paper, BorderSizePixel = 0,
-		Rotation = 45, ZIndex = 10,
-	}, holder)
-	addCorner(tail, 6)
-	addStroke(tail, fold, 1, 0.5)
-
-	-- Корпус (ромб из сложенной бумаги)
-	local body = create("Frame", {
-		Name = "Body", Size = UDim2.fromOffset(38, 38), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 2), BackgroundColor3 = paper, BorderSizePixel = 0,
-		Rotation = 45, ZIndex = 12,
-	}, holder)
-	addCorner(body, 6)
-	addStroke(body, fold, 1.2, 0.3)
-	-- Линия сгиба на спине
-	local backFold = create("Frame", {
-		Size = UDim2.new(0.8, 0, 0, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		BackgroundColor3 = fold, BackgroundTransparency = 0.35, BorderSizePixel = 0, Rotation = -90, ZIndex = 13,
-	}, body)
-
-	-- Крылья — отдельная группа, вращается целиком для эффекта взмаха
-	local wings = create("Frame", {
-		Name = "Wings", Size = UDim2.fromOffset(2, 2), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, -2, 0.5, 2), BackgroundTransparency = 1, ZIndex = 11,
-	}, holder)
-	for _, side in ipairs({ -1, 1 }) do
-		local wing = create("Frame", {
-			Size = UDim2.fromOffset(40, 16), AnchorPoint = Vector2.new(side > 0 and 0 or 1, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = paper, BorderSizePixel = 0,
-			Rotation = side * 18, ZIndex = 11,
-		}, wings)
-		addCorner(wing, 8)
-		addStroke(wing, fold, 1, 0.45)
-	end
-
-	-- Шея и голова (тонкая полоска к клюву)
-	local neck = create("Frame", {
-		Size = UDim2.fromOffset(8, 26), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, -16, 0.5, -8),
-		BackgroundColor3 = paper, BorderSizePixel = 0, Rotation = -32, ZIndex = 13,
-	}, holder)
-	addCorner(neck, 4)
-	addStroke(neck, fold, 1, 0.5)
-	local beak = create("Frame", {
-		Size = UDim2.fromOffset(9, 9), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, -27, 0.5, -24),
-		BackgroundColor3 = fold, BorderSizePixel = 0, Rotation = 45, ZIndex = 13,
-	}, holder)
-	addCorner(beak, 2)
-
-	-- Лёгкое сияние под журавликом (вместо тени — мягкий пастельный ореол)
-	local glow = create("Frame", {
-		Size = UDim2.fromOffset(60, 14), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 1, -4),
-		BackgroundColor3 = Colors.neonBright, BackgroundTransparency = 0.82, BorderSizePixel = 0, ZIndex = 9,
-	}, holder)
-	addCorner(glow, 7)
-
-	State.ui.mascot = holder
-	State.ui.mascotWave = wings
-	return holder
 end
 
 
@@ -2271,13 +2215,6 @@ local function buildMainUI()
 	create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) }, sidebar)
 	create("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingTop = UDim.new(0, 4) }, sidebar)
 	State.ui.sidebar = sidebar
-	-- Маскот — оверлей поверх Sidebar, а не внутри его ScrollingFrame
-	-- (иначе UIListLayout затянет его в список вкладок и он будет скроллиться)
-	local sidebarDock = create("Frame", {
-		Name = "SidebarDock", Position = UDim2.fromOffset(0, 40), Size = UDim2.fromOffset(110, height - 40),
-		BackgroundTransparency = 1, ZIndex = 13,
-	}, panel)
-	buildMascot(sidebarDock) -- мини-маскот внизу боковой панели, см. раздел 10
 
 	-- Контент: anime-фон (2) < список карточек (5)
 	local content = create("Frame", {
