@@ -1089,12 +1089,51 @@ local EMOTE_OPTIONS = {
 	"Floss", "Dab", "Ninja", "Zen", "Zombie", "Wave", "Point", "Dance", "Dance 2", "Dance 3", "Laugh", "Cheer",
 	"Headless", "Spin Bot", "Bounce", "Wiggle", "Hover",
 }
--- Название в меню -> имя для Humanoid:PlayEmote (animation ID не хардкодим)
+-- Название в меню -> имя для Humanoid:PlayEmote (инвентарная ветка,
+-- animation ID не хардкодим — только для тех эмоутов, чей числовой ID
+-- я не могу подтвердить без доступа к игре).
 local BUILTIN_EMOTES = {
-	Floss = "Floss", Dab = "Dab", Ninja = "Ninja", Zen = "Zen", Zombie = "Zombie", Wave = "wave", Point = "point",
-	Dance = "dance", ["Dance 2"] = "dance2", ["Dance 3"] = "dance3", Laugh = "laugh", Cheer = "cheer",
+	Floss = "Floss", Dab = "Dab", Ninja = "Ninja", Zen = "Zen", Zombie = "Zombie",
 }
+-- ПРЕДПОЛОЖЕНИЕ, не проверено лично в этой версии игры: это общеизвестные
+-- публичные ID стандартных анимаций из дефолтного Animate-скрипта Roblox
+-- (одни и те же у всех аккаунтов много лет, не секретные офсеты). Играются
+-- через Animator:LoadAnimation напрямую — это НЕ требует покупки/владения
+-- эмоутом, в отличие от Humanoid:PlayEmote. Если конкретный ID устарел —
+-- тот эмоут просто не проиграется, пришли мне рабочий ID и я подставлю.
+local DIRECT_EMOTE_IDS = {
+	Wave = "rbxassetid://507770239",
+	Point = "rbxassetid://507770453",
+	Dance = "rbxassetid://507771019",
+	["Dance 2"] = "rbxassetid://507776043",
+	["Dance 3"] = "rbxassetid://507777268",
+	Laugh = "rbxassetid://507770818",
+	Cheer = "rbxassetid://507770677",
+}
+local directEmoteTracks = setmetatable({}, { __mode = "k" }) -- [hum] = { [name] = track }
 local emoteToken = 0
+
+local function getDirectEmoteTrack(hum, name)
+	local animator = hum:FindFirstChildOfClass("Animator") or hum:WaitForChild("Animator", 2)
+	if not animator then
+		return nil
+	end
+	directEmoteTracks[hum] = directEmoteTracks[hum] or {}
+	local cached = directEmoteTracks[hum][name]
+	if cached and cached.Parent then
+		return cached
+	end
+	local animation = Instance.new("Animation")
+	animation.AnimationId = DIRECT_EMOTE_IDS[name]
+	local ok, track = pcall(function()
+		return animator:LoadAnimation(animation)
+	end)
+	if not ok then
+		return nil
+	end
+	directEmoteTracks[hum][name] = track
+	return track
+end
 
 -- Humanoid:PlayEmote требует точное имя из HumanoidDescription:GetEmotes()
 -- этого конкретного персонажа — оно не обязано совпадать по регистру
@@ -1154,7 +1193,23 @@ local function startEmote(name)
 		return false
 	end
 
-	-- Ветка A: встроенные эмоуты Humanoid, ID не хардкодим
+	-- Ветка A0: проигрываем напрямую по известному ID, без PlayEmote —
+	-- не требует владения эмоутом (не нужно покупать).
+	if DIRECT_EMOTE_IDS[name] then
+		local track = getDirectEmoteTrack(hum, name)
+		if not track then
+			UI.notify("Emote: не удалось загрузить анимацию (" .. name .. ")")
+			return false
+		end
+		track.Priority = Enum.AnimationPriority.Action
+		track.Looped = true
+		track:Play()
+		table.insert(State.emoteTracks, track)
+		return true
+	end
+
+	-- Ветка A: встроенные эмоуты Humanoid, ID не хардкодим (инвентарные —
+	-- Floss/Dab/Ninja/Zen/Zombie, их публичный ID я подтвердить не могу)
 	if BUILTIN_EMOTES[name] then
 		local animator = hum:FindFirstChildOfClass("Animator")
 		local before = {}
@@ -2566,6 +2621,7 @@ do
 	local HttpService = game:GetService("HttpService")
 	local TeleportService = game:GetService("TeleportService")
 	local Lighting = game:GetService("Lighting")
+	local PhysicsService = game:GetService("PhysicsService")
 
 	-- ПРЕДПОЛОЖЕНИЕ: имя дропа пистолета в MM2. Если не так, правь тут.
 	Config.gunDropName = Config.gunDropName or "GunDrop"
@@ -2728,18 +2784,48 @@ do
 		UI.notify(label .. ": см. консоль")
 	end
 
+	-- Баг был в том, что Humanoid.AutoRotate сам каждый физический шаг
+	-- разворачивает персонажа по направлению движения, а мы в то же время
+	-- мгновенно ставили CFrame на цель — два разных поворота дрались между
+	-- собой кадр через кадр, отсюда тряска. Чиним: выключаем AutoRotate,
+	-- пока функция активна (возвращаем обратно по faceRelease), и сглаживаем
+	-- поворот через Lerp вместо мгновенного snap.
+	local faceRefCount = 0
+	local faceHum = nil
+
+	function M.faceAcquire()
+		faceRefCount += 1
+	end
+
+	function M.faceRelease()
+		faceRefCount = math.max(0, faceRefCount - 1)
+		if faceRefCount == 0 and faceHum and faceHum.Parent then
+			faceHum.AutoRotate = true
+			faceHum = nil
+		end
+	end
+
 	function M.faceTick(targetRootFn)
-		local _, _, root = getCharacterParts()
+		local _, hum, root = getCharacterParts()
 		local targetRoot = targetRootFn()
-		if not root or not targetRoot then
+		if not hum or not root or not targetRoot then
 			return
+		end
+		if faceHum ~= hum then
+			if faceHum and faceHum.Parent then
+				faceHum.AutoRotate = true
+			end
+			faceHum = hum
+		end
+		if hum.AutoRotate then
+			hum.AutoRotate = false
 		end
 		local pos = root.Position
 		local aim = Vector3.new(targetRoot.Position.X, pos.Y, targetRoot.Position.Z)
 		if (aim - pos).Magnitude < 0.1 then
 			return
 		end
-		root.CFrame = CFrame.lookAt(pos, aim)
+		root.CFrame = root.CFrame:Lerp(CFrame.lookAt(pos, aim), 0.35)
 	end
 
 	-- Автоэкип тула раз в 0.5 с
@@ -2935,14 +3021,25 @@ do
 					if not hum or not root then
 						return
 					end
+					-- Пока Humanoid в Running/Freefall, он каждый физический шаг
+					-- сам пересчитывает скорость персонажа и затирает то, что мы
+					-- ставим ниже, — летать не получается. PlatformStand=true
+					-- отключает этот внутренний контроллер на время полёта.
+					if not hum.PlatformStand then
+						hum.PlatformStand = true
+					end
 					local speed = State.sliders["Fly Speed"]
 					local move = hum.MoveDirection * speed
 					local vertical = (State.flyInput.up and 1 or 0) - (State.flyInput.down and 1 or 0)
 					root.AssemblyLinearVelocity = Vector3.new(move.X, vertical * speed, move.Z)
+					root.AssemblyAngularVelocity = Vector3.zero
 				end)
 			else
 				M.clearTicker("fly")
-				local _, _, root = getCharacterParts()
+				local _, hum, root = getCharacterParts()
+				if hum then
+					hum.PlatformStand = false
+				end
 				if root then
 					root.AssemblyLinearVelocity = Vector3.zero
 				end
@@ -3456,6 +3553,88 @@ do
 				end)
 			else
 				M.clearTicker("antisit")
+			end
+			return true
+		end,
+	})
+
+	-- Anti-Fling: убираем физическую коллизию между своим персонажем и
+	-- остальными через PhysicsService.CollisionGroup. Большинство кликерских
+	-- "флингов" работают через контакт/зацеп чужой детали за твою — без
+	-- коллизии зацепиться физически нечем. Это НЕ защищает от флинга через
+	-- серверный RemoteEvent (туда с клиента не достать); работает только
+	-- против контактной физики на клиенте — как ты и описал (noclip-зацеп).
+	local ANTIFLING_GROUP = "S4XAntiFling"
+	local antiFlingGroupReady = false
+	local antiFlingConn
+
+	local function ensureAntiFlingGroup()
+		if antiFlingGroupReady then
+			return
+		end
+		-- RegisterCollisionGroup кидает ошибку, если группа уже существует
+		-- (например, после Unload UI/повторного инжекта) — это не баг.
+		pcall(function()
+			PhysicsService:RegisterCollisionGroup(ANTIFLING_GROUP)
+		end)
+		pcall(function()
+			PhysicsService:CollisionGroupSetCollidable(ANTIFLING_GROUP, "Default", false)
+		end)
+		antiFlingGroupReady = true
+	end
+
+	local function setCollisionGroup(char, groupName)
+		if not char then
+			return
+		end
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") then
+				pcall(function()
+					part.CollisionGroup = groupName
+				end)
+			end
+		end
+	end
+
+	local function applyAntiFling(character)
+		if antiFlingConn then
+			antiFlingConn:Disconnect()
+			antiFlingConn = nil
+		end
+		if not character then
+			return
+		end
+		ensureAntiFlingGroup()
+		setCollisionGroup(character, ANTIFLING_GROUP)
+		-- Новые детали (надетый инструмент, аксессуар) по умолчанию рождаются
+		-- в группе Default — подхватываем их на лету.
+		antiFlingConn = character.DescendantAdded:Connect(function(part)
+			if part:IsA("BasePart") then
+				pcall(function()
+					part.CollisionGroup = ANTIFLING_GROUP
+				end)
+			end
+		end)
+	end
+
+	function Synt4xErr0r.reapplyAntiFling(character)
+		if State.functions["Anti-Fling"] ~= true then
+			return
+		end
+		applyAntiFling(character)
+	end
+
+	reg("Defense", "Anti-Fling", "toggle",
+		"Отключает коллизию с другими игроками — зацепиться и выкинуть физикой не получится", {
+		onToggle = function(enabled)
+			if enabled then
+				applyAntiFling(LocalPlayer.Character)
+			else
+				if antiFlingConn then
+					antiFlingConn:Disconnect()
+					antiFlingConn = nil
+				end
+				setCollisionGroup(LocalPlayer.Character, "Default")
 			end
 			return true
 		end,
@@ -4169,6 +4348,7 @@ do
 	reg("Murderer Role Tools", "Face Nearest Player", "toggle", "Поворачивать персонажа к ближайшему", {
 		onToggle = function(enabled)
 			if enabled then
+				M.faceAcquire()
 				M.setTicker("facenearest", function()
 					M.faceTick(function()
 						return M.rootOf(M.nearest(true))
@@ -4176,6 +4356,7 @@ do
 				end)
 			else
 				M.clearTicker("facenearest")
+				M.faceRelease()
 			end
 			return true
 		end,
@@ -4229,11 +4410,13 @@ do
 	reg("Sheriff Role Tools", "Face Murderer", "toggle", "Поворачивать персонажа к убийце", {
 		onToggle = function(enabled)
 			if enabled then
+				M.faceAcquire()
 				M.setTicker("facemurderer", function()
 					M.faceTick(M.murdererRoot)
 				end)
 			else
 				M.clearTicker("facemurderer")
+				M.faceRelease()
 			end
 			return true
 		end,
@@ -4538,6 +4721,9 @@ local function init()
 		State.functions["Sit Emote"] = false
 		UI.updateActive()
 		task.spawn(hookDeath, character)
+		if Synt4xErr0r.reapplyAntiFling then
+			task.spawn(Synt4xErr0r.reapplyAntiFling, character)
+		end
 		if State.functions["Emotes"] == true then
 			task.delay(1, function()
 				if not State.cleaned and State.functions["Emotes"] == true then
