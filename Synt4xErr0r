@@ -250,6 +250,182 @@ local function addGradient(inst, colorA, colorB, rotation)
 	return create("UIGradient", { Color = ColorSequence.new(colorA, colorB), Rotation = rotation or 0 }, inst)
 end
 
+-- Векторные значки категорий (линии и фигуры из Instance, НЕ эмодзи):
+-- эмодзи рендерятся разным набором глифов на разных платформах и в Roblox
+-- часто выглядят как чёрно-белый "android"-фолбэк, поэтому каждая иконка
+-- собрана вручную из Frame/UIStroke в едином стиле (толщина ~2 px,
+-- скруглённые концы), как у линейных наборов Feather/Lucide.
+local function iconBar(parent, w, h, x, y, color, rotation, rounded)
+	local bar = create("Frame", {
+		Size = UDim2.fromOffset(w, h), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(x, y),
+		BackgroundColor3 = color, BorderSizePixel = 0, Rotation = rotation or 0, ZIndex = 20,
+	}, parent)
+	addCorner(bar, rounded or math.min(w, h) / 2)
+	return bar
+end
+
+local function iconRing(parent, size, x, y, color, thickness)
+	local ring = create("Frame", {
+		Size = UDim2.fromOffset(size, size), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(x, y),
+		BackgroundTransparency = 1, ZIndex = 20,
+	}, parent)
+	addCorner(ring, size / 2)
+	addStroke(ring, color, thickness or 2, 0)
+	return ring
+end
+
+local ICON_BUILDERS = {
+	Movement = function(p, c)
+		for i, w in ipairs({ 16, 12, 8 }) do
+			iconBar(p, w, 2.4, 11, 5 + i * 5, c, 0)
+		end
+	end,
+	Emotes = function(p, c)
+		iconRing(p, 18, 11, 11, c)
+		iconBar(p, 2, 2, 7, 9, c, 0, 1)
+		iconBar(p, 2, 2, 15, 9, c, 0, 1)
+		iconBar(p, 9, 2, 11, 14, c, 20)
+	end,
+	Camera = function(p, c)
+		iconRing(p, 7, 11, 12, c, 1.8)
+		local body = create("Frame", {
+			Size = UDim2.fromOffset(18, 12), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(11, 13),
+			BackgroundTransparency = 1, ZIndex = 20,
+		}, p)
+		addCorner(body, 3)
+		addStroke(body, c, 1.8, 0)
+		iconBar(p, 6, 3, 8, 6, c, 0, 1)
+	end,
+	["Player Labels"] = function(p, c)
+		local tag = create("Frame", {
+			Size = UDim2.fromOffset(16, 11), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(10, 11),
+			BackgroundTransparency = 1, Rotation = -4, ZIndex = 20,
+		}, p)
+		addCorner(tag, 3)
+		addStroke(tag, c, 1.8, 0)
+		iconRing(p, 3, 6, 9, c, 1.4)
+	end,
+	["HUD Panels"] = function(p, c)
+		for _, dx in ipairs({ -5, 5 }) do
+			for _, dy in ipairs({ -5, 5 }) do
+				local cell = create("Frame", {
+					Size = UDim2.fromOffset(8, 8), AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromOffset(11 + dx, 11 + dy), BackgroundTransparency = 1, ZIndex = 20,
+				}, p)
+				addCorner(cell, 2)
+				addStroke(cell, c, 1.6, 0)
+			end
+		end
+	end,
+	["Role Info"] = function(p, c)
+		iconRing(p, 15, 8, 11, c, 1.6)
+		iconRing(p, 15, 14, 11, c, 1.6)
+	end,
+	Visuals = function(p, c)
+		local eye = create("Frame", {
+			Size = UDim2.fromOffset(20, 11), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(11, 11),
+			BackgroundTransparency = 1, ZIndex = 20,
+		}, p)
+		addCorner(eye, 5)
+		addStroke(eye, c, 1.8, 0)
+		iconRing(p, 5, 11, 11, c, 0)
+	end,
+	Defense = function(p, c)
+		local shield = create("Frame", {
+			Size = UDim2.fromOffset(15, 17), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(11, 11),
+			BackgroundTransparency = 1, ZIndex = 20,
+		}, p)
+		addCorner(shield, 5)
+		addStroke(shield, c, 1.8, 0)
+	end,
+	Utility = function(p, c)
+		iconBar(p, 16, 2.4, 11, 11, c, 45)
+		iconBar(p, 16, 2.4, 11, 11, c, -45)
+	end,
+	Settings = function(p, c)
+		iconRing(p, 14, 11, 11, c, 1.8)
+		iconRing(p, 4, 11, 11, c, 1.6)
+		for _, angle in ipairs({ 0, 90 }) do
+			iconBar(p, 3, 3, 11, 11, c, angle, 1)
+		end
+	end,
+	["Radar & Intel"] = function(p, c)
+		iconRing(p, 18, 11, 11, c, 1.4)
+		iconRing(p, 10, 11, 11, c, 1.4)
+		iconRing(p, 3, 11, 11, c, 0)
+	end,
+	Input = function(p, c)
+		local body = create("Frame", {
+			Size = UDim2.fromOffset(20, 11), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(11, 11),
+			BackgroundTransparency = 1, ZIndex = 20,
+		}, p)
+		addCorner(body, 5)
+		addStroke(body, c, 1.6, 0)
+		iconRing(p, 3, 7, 11, c, 0)
+		iconRing(p, 3, 15, 11, c, 0)
+	end,
+	Audio = function(p, c)
+		iconBar(p, 6, 8, 7, 11, c, 0, 1.5)
+		iconRing(p, 11, 13, 11, c, 1.6)
+		iconRing(p, 17, 15, 11, c, 1.6)
+	end,
+	["Info Panels"] = function(p, c)
+		iconRing(p, 18, 11, 11, c, 1.6)
+		iconBar(p, 2, 7, 11, 13, c, 0, 1)
+		iconRing(p, 2.4, 11, 6, c, 0)
+	end,
+	["Theme & Style"] = function(p, c)
+		iconRing(p, 18, 11, 11, c, 1.6)
+		for _, spot in ipairs({ { 7, 7 }, { 15, 8 }, { 10, 16 } }) do
+			local dot = create("Frame", {
+				Size = UDim2.fromOffset(4, 4), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(spot[1], spot[2]),
+				BackgroundColor3 = c, BorderSizePixel = 0, ZIndex = 20,
+			}, p)
+			addCorner(dot, 2)
+		end
+	end,
+	["Splash & Background"] = function(p, c)
+		iconBar(p, 16, 2.2, 11, 11, c, 0, 1)
+		iconBar(p, 16, 2.2, 11, 11, c, 90, 1)
+		iconBar(p, 9, 2, 11, 11, c, 45, 1)
+		iconBar(p, 9, 2, 11, 11, c, -45, 1)
+	end,
+	["Murderer Role Tools"] = function(p, c)
+		iconBar(p, 22, 2.6, 11, 11, c, 40, 1) -- лезвие
+		iconBar(p, 7, 3.2, 1, 17, c, 40, 1) -- рукоять
+	end,
+	["Sheriff Role Tools"] = function(p, c)
+		-- Символ пистолета: затвор + ствол + рукоять под углом + спусковая скоба
+		iconBar(p, 16, 4, 10, 8, c, 0, 1.4) -- затвор/ствол
+		iconBar(p, 4, 4, 17, 9, c, 0, 1.4) -- мушка
+		iconBar(p, 6, 9, 5, 15, c, -18, 1.6) -- рукоять
+		iconRing(p, 5, 9, 14, c, 1.6) -- спусковая скоба
+	end,
+	["Innocent Role Tools"] = function(p, c)
+		iconRing(p, 8, 11, 7, c, 1.6)
+		local body = create("Frame", {
+			Size = UDim2.fromOffset(13, 9), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(11, 12),
+			BackgroundTransparency = 1, ZIndex = 20,
+		}, p)
+		addCorner(body, 4)
+		addStroke(body, c, 1.6, 0)
+	end,
+}
+
+local function buildCategoryIcon(parent, category, color)
+	local box = create("Frame", {
+		Name = "Icon", Size = UDim2.fromOffset(22, 22), Position = UDim2.fromOffset(9, 10), BackgroundTransparency = 1,
+		ZIndex = 20,
+	}, parent)
+	local builder = ICON_BUILDERS[category]
+	if builder then
+		safeCall("icon " .. category, builder, box, color)
+	else
+		iconRing(box, 14, 11, 11, color, 1.6)
+	end
+	return box
+end
+
 function UI.tween(target, props, duration, style, direction)
 	if not target or not target.Parent then
 		return nil
@@ -433,7 +609,7 @@ local function updateWinterAndSplashVisuals(dt)
 		State.ui.mascot.Rotation = math.sin(t * 1.6) * 3
 	end
 	if State.ui.mascotWave and State.ui.mascotWave.Parent then
-		State.ui.mascotWave.Rotation = math.sin(t * 5) * 22 - 10
+		State.ui.mascotWave.Rotation = math.sin(t * 2.2) * 9
 	end
 
 	local twinkle = State.ui.bgTwinkle or {}
@@ -887,6 +1063,33 @@ local BUILTIN_EMOTES = {
 }
 local emoteToken = 0
 
+-- Humanoid:PlayEmote требует точное имя из HumanoidDescription:GetEmotes()
+-- этого конкретного персонажа — оно не обязано совпадать по регистру
+-- с тем, что мы угадали в BUILTIN_EMOTES (вероятная причина, почему эмоуты
+-- не играли). Сначала ищем реальное имя у игрока, и только если не нашли —
+-- пробуем угаданное имя как запасной вариант.
+local function resolveEmoteKey(hum, guessedName)
+	local okDesc, desc = pcall(function()
+		return hum:GetAppliedDescription()
+	end)
+	if not okDesc or not desc then
+		return nil
+	end
+	local okEmotes, emotes = pcall(function()
+		return desc:GetEmotes()
+	end)
+	if not okEmotes or type(emotes) ~= "table" then
+		return nil
+	end
+	local wanted = string.lower(guessedName):gsub("%s+", "")
+	for key in pairs(emotes) do
+		if string.lower(key):gsub("%s+", "") == wanted then
+			return key
+		end
+	end
+	return nil
+end
+
 local function restoreHeadless()
 	for inst, original in pairs(State.emoteSavedParts) do
 		if inst and inst.Parent then
@@ -927,9 +1130,17 @@ local function startEmote(name)
 				before[track] = true
 			end
 		end
-		local ok, played = pcall(hum.PlayEmote, hum, BUILTIN_EMOTES[name])
+		local emoteKey = resolveEmoteKey(hum, name) or BUILTIN_EMOTES[name]
+		local ok, played = pcall(hum.PlayEmote, hum, emoteKey)
 		if not ok or not played then
-			UI.notify("Emote недоступен")
+			-- Запасная попытка другим написанием, если первое не подошло
+			local altKey = emoteKey == BUILTIN_EMOTES[name] and name or BUILTIN_EMOTES[name]
+			if altKey ~= emoteKey then
+				ok, played = pcall(hum.PlayEmote, hum, altKey)
+			end
+		end
+		if not ok or not played then
+			UI.notify("Emote недоступен (нет в инвентаре эмоций)")
 			return false
 		end
 		task.delay(0.2, function()
@@ -1209,7 +1420,7 @@ function UI.updateActive()
 	end
 	local label = State.ui.activeLabel
 	if label and label.Parent then
-		label.Text = "Active: " .. count
+		label.Text = "• Active: " .. count
 	end
 end
 
@@ -1613,7 +1824,6 @@ function UI.render()
 	end
 end
 
-local CATEGORY_ICONS = { Main = "🎭", HUD = "📊" }
 
 function UI.buildTabs()
 	local sidebar = State.ui.sidebar
@@ -1635,10 +1845,7 @@ function UI.buildTabs()
 			BackgroundTransparency = 0.6, Text = "", AutoButtonColor = false, LayoutOrder = index,
 		}, sidebar)
 		addCorner(tab, 10)
-		create("TextLabel", {
-			Size = UDim2.fromOffset(24, 42), Position = UDim2.fromOffset(10, 0), BackgroundTransparency = 1,
-			Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = Colors.frostWhite, Text = CATEGORY_ICONS[category] or "◆",
-		}, tab)
+		buildCategoryIcon(tab, category, Colors.frostWhite)
 		create("TextLabel", {
 			Size = UDim2.new(1, -40, 1, 0), Position = UDim2.fromOffset(36, 0), BackgroundTransparency = 1,
 			Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = Colors.frostWhite, TextXAlignment = Enum.TextXAlignment.Left,
@@ -1830,10 +2037,9 @@ local function buildAnimeBackdrop(content)
 end
 
 -- Маскот внизу Sidebar. Config.mascotImageAssetId ~= nil -> показывает
--- настоящую картинку (ImageLabel, например загруженный на Roblox арт);
--- иначе — чиби-кицунэ из Instance-фигур (уши, сиреневые волосы, катана,
--- хвост): стилизация по мотивам присланной картинки, не копия исходного
--- рисунка (его нельзя воспроизвести из-за авторских прав).
+-- настоящую картинку (ImageLabel, например твоя загруженная на Roblox
+-- картинка); иначе — оригами-журавлик из Instance-фигур: декоративный
+-- элемент в стиле темы (сакура/пастель), без персонажей.
 local function buildMascot(sidebar)
 	local holder = create("Frame", {
 		Name = "Mascot", Size = UDim2.fromOffset(72, 72), AnchorPoint = Vector2.new(0.5, 1),
@@ -1849,117 +2055,69 @@ local function buildMascot(sidebar)
 		return holder
 	end
 
-	-- Палитра кицунэ-девочки по референсу: сиреневые волосы, белое кимоно, лисьи уши.
-	local hairColor = Color3.fromRGB(196, 173, 232)
-	local hairDark = Color3.fromRGB(168, 140, 212)
-	local eyeColor = Color3.fromRGB(118, 98, 150)
-	local kimono = Colors.white
+	local paper = Color3.fromRGB(255, 248, 240) -- кремовая бумага
+	local fold = Color3.fromRGB(196, 173, 232) -- сиреневая линия сгиба
 
-	-- Хвост (сзади, пушистый кончик), рисуется раньше головы, чтобы быть позади
+	-- Хвост (задняя часть журавлика, рисуется первым — будет позади корпуса)
 	local tail = create("Frame", {
-		Name = "Tail", Size = UDim2.fromOffset(26, 34), AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 24, 1, 4), BackgroundColor3 = hairColor, BorderSizePixel = 0, ZIndex = 10,
-		Rotation = 18,
+		Name = "Tail", Size = UDim2.fromOffset(30, 30), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 20, 0.5, 10), BackgroundColor3 = paper, BorderSizePixel = 0,
+		Rotation = 45, ZIndex = 10,
 	}, holder)
-	addCorner(tail, 13)
-	local tailTip = create("Frame", {
-		Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0, 2),
-		BackgroundColor3 = Colors.frostWhite, BorderSizePixel = 0, ZIndex = 10,
-	}, tail)
-	addCorner(tailTip, 7)
+	addCorner(tail, 6)
+	addStroke(tail, fold, 1, 0.5)
 
-	-- Длинные пряди волос по бокам головы
-	for _, dx in ipairs({ -26, 26 }) do
-		local strand = create("Frame", {
-			Size = UDim2.fromOffset(12, 40), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, dx, 1, -30),
-			BackgroundColor3 = hairColor, BorderSizePixel = 0, ZIndex = 11,
-		}, holder)
-		addCorner(strand, 6)
-	end
-
-	local head = create("Frame", {
-		Name = "Head", Size = UDim2.fromOffset(52, 52), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1),
-		BackgroundColor3 = Color3.fromRGB(255, 240, 232), BorderSizePixel = 0, ZIndex = 12,
+	-- Корпус (ромб из сложенной бумаги)
+	local body = create("Frame", {
+		Name = "Body", Size = UDim2.fromOffset(38, 38), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 2), BackgroundColor3 = paper, BorderSizePixel = 0,
+		Rotation = 45, ZIndex = 12,
 	}, holder)
-	addCorner(head, 26)
-	addStroke(head, hairDark, 1.4, 0.3)
+	addCorner(body, 6)
+	addStroke(body, fold, 1.2, 0.3)
+	-- Линия сгиба на спине
+	local backFold = create("Frame", {
+		Size = UDim2.new(0.8, 0, 0, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		BackgroundColor3 = fold, BackgroundTransparency = 0.35, BorderSizePixel = 0, Rotation = -90, ZIndex = 13,
+	}, body)
 
-	-- Лисьи уши (ромбы под 45°, снаружи — сиреневые, внутри — светлый мех)
-	for _, dx in ipairs({ -17, 17 }) do
-		local earOuter = create("Frame", {
-			Size = UDim2.fromOffset(20, 20), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, dx, 0, -2),
-			BackgroundColor3 = hairColor, BorderSizePixel = 0, Rotation = 45, ZIndex = 11,
-		}, head)
-		local earInner = create("Frame", {
-			Size = UDim2.fromOffset(10, 10), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.58),
-			BackgroundColor3 = Colors.frostWhite, BorderSizePixel = 0, ZIndex = 11,
-		}, earOuter)
+	-- Крылья — отдельная группа, вращается целиком для эффекта взмаха
+	local wings = create("Frame", {
+		Name = "Wings", Size = UDim2.fromOffset(2, 2), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, -2, 0.5, 2), BackgroundTransparency = 1, ZIndex = 11,
+	}, holder)
+	for _, side in ipairs({ -1, 1 }) do
+		local wing = create("Frame", {
+			Size = UDim2.fromOffset(40, 16), AnchorPoint = Vector2.new(side > 0 and 0 or 1, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = paper, BorderSizePixel = 0,
+			Rotation = side * 18, ZIndex = 11,
+		}, wings)
+		addCorner(wing, 8)
+		addStroke(wing, fold, 1, 0.45)
 	end
 
-	-- Чёлка
-	local hair = create("Frame", {
-		Size = UDim2.new(1, 4, 0, 20), Position = UDim2.fromOffset(-2, -6), BackgroundColor3 = hairColor,
-		BorderSizePixel = 0, ZIndex = 12,
-	}, head)
-	addCorner(hair, 14)
-	-- Прядка на боку (как заколка на референсе)
-	local clip = create("Frame", {
-		Size = UDim2.fromOffset(10, 5), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, -18, 0, 2),
-		BackgroundColor3 = Colors.frostWhite, BorderSizePixel = 0, Rotation = -20, ZIndex = 13,
-	}, head)
-	addCorner(clip, 2)
+	-- Шея и голова (тонкая полоска к клюву)
+	local neck = create("Frame", {
+		Size = UDim2.fromOffset(8, 26), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, -16, 0.5, -8),
+		BackgroundColor3 = paper, BorderSizePixel = 0, Rotation = -32, ZIndex = 13,
+	}, holder)
+	addCorner(neck, 4)
+	addStroke(neck, fold, 1, 0.5)
+	local beak = create("Frame", {
+		Size = UDim2.fromOffset(9, 9), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, -27, 0.5, -24),
+		BackgroundColor3 = fold, BorderSizePixel = 0, Rotation = 45, ZIndex = 13,
+	}, holder)
+	addCorner(beak, 2)
 
-	-- Глаза (сиренево-серые, со сверкающим бликом)
-	for _, dx in ipairs({ -12, 12 }) do
-		local eye = create("Frame", {
-			Size = UDim2.fromOffset(9, 11), AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, dx, 0.5, 2), BackgroundColor3 = eyeColor, BorderSizePixel = 0, ZIndex = 13,
-		}, head)
-		addCorner(eye, 4)
-		local sparkle = create("Frame", {
-			Size = UDim2.fromOffset(3, 3), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.3, 0.3),
-			BackgroundColor3 = Colors.frostWhite, BorderSizePixel = 0, ZIndex = 14,
-		}, eye)
-		addCorner(sparkle, 2)
-	end
-	-- Румянец
-	for _, dx in ipairs({ -18, 18 }) do
-		local blush = create("Frame", {
-			Size = UDim2.fromOffset(10, 6), AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, dx, 0.5, 12), BackgroundColor3 = Colors.red, BackgroundTransparency = 0.6,
-			BorderSizePixel = 0, ZIndex = 12,
-		}, head)
-		addCorner(blush, 3)
-	end
-
-	-- Воротник кимоно
-	local collar = create("Frame", {
-		Size = UDim2.fromOffset(34, 10), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, -4),
-		BackgroundColor3 = kimono, BorderSizePixel = 0, ZIndex = 10,
-	}, head)
-	addCorner(collar, 5)
-
-	-- Катана за спиной (рукоять + тонкое лезвие)
-	local katana = create("Frame", {
-		Size = UDim2.fromOffset(6, 46), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(1, -4, 0, 2),
-		BackgroundColor3 = Color3.fromRGB(226, 229, 235), BorderSizePixel = 0, Rotation = 24, ZIndex = 9,
-	}, head)
-	addCorner(katana, 3)
-	local katanaHandle = create("Frame", {
-		Size = UDim2.fromOffset(8, 10), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 1),
-		BackgroundColor3 = Color3.fromRGB(70, 50, 90), BorderSizePixel = 0, ZIndex = 9,
-	}, katana)
-	addCorner(katanaHandle, 2)
-
-	-- "Машущая" рука — короткая полоска, качается покачиванием holder'а целиком
-	local wave = create("Frame", {
-		Size = UDim2.fromOffset(8, 22), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(1, 2, 0.55, 0),
-		BackgroundColor3 = kimono, BorderSizePixel = 0, ZIndex = 11,
-	}, head)
-	addCorner(wave, 4)
+	-- Лёгкое сияние под журавликом (вместо тени — мягкий пастельный ореол)
+	local glow = create("Frame", {
+		Size = UDim2.fromOffset(60, 14), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 1, -4),
+		BackgroundColor3 = Colors.neonBright, BackgroundTransparency = 0.82, BorderSizePixel = 0, ZIndex = 9,
+	}, holder)
+	addCorner(glow, 7)
 
 	State.ui.mascot = holder
-	State.ui.mascotWave = wave
+	State.ui.mascotWave = wings
 	return holder
 end
 
@@ -2052,15 +2210,30 @@ local function buildMainUI()
 	local dragZone = create("Frame", {
 		Name = "DragZone", Size = UDim2.new(1, -(minButton + searchWidth + 12), 1, 0), BackgroundTransparency = 1, ZIndex = 12,
 	}, topBar)
+	-- Группа слева: иконка-сакура + название скрипта + счётчик Active,
+	-- авто-раскладка через UIListLayout, чтобы не считать ширину текста руками.
+	local titleGroup = create("Frame", {
+		Name = "TitleGroup", Size = UDim2.new(1, -(minButton + searchWidth + 16), 1, 0), Position = UDim2.fromOffset(6, 0),
+		BackgroundTransparency = 1, ZIndex = 13,
+	}, topBar)
+	create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center,
+		SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6),
+	}, titleGroup)
 	State.ui.cornerFlake = create("TextLabel", {
-		Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(8, 6), BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = Colors.neonBright, Text = "🌸", ZIndex = 13,
-	}, topBar)
+		Size = UDim2.fromOffset(22, 22), BackgroundTransparency = 1, LayoutOrder = 1,
+		Font = Enum.Font.GothamBold, TextSize = 16, TextColor3 = Colors.neonBright, Text = "🌸", ZIndex = 13,
+	}, titleGroup)
+	create("TextLabel", {
+		Name = "ScriptTitle", Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundTransparency = 1, LayoutOrder = 2, Font = Enum.Font.GothamBlack, TextSize = 15,
+		TextColor3 = Colors.neonBright, Text = "Synt4xErr0r", ZIndex = 13,
+	}, titleGroup)
 	State.ui.activeLabel = create("TextLabel", {
-		Size = UDim2.fromOffset(100, 40), Position = UDim2.fromOffset(40, 0), BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = Colors.lavender, TextXAlignment = Enum.TextXAlignment.Left,
-		Text = "Active: 0", ZIndex = 13,
-	}, topBar)
+		Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, LayoutOrder = 3,
+		Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = Colors.lavender,
+		Text = "• Active: 0", ZIndex = 13,
+	}, titleGroup)
 	local searchBox = create("TextBox", {
 		Name = "SearchBox", Size = UDim2.fromOffset(searchWidth, 28), AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -(minButton + 8), 0.5, 0), BackgroundColor3 = Colors.bgDark, BackgroundTransparency = 0.3,
@@ -2465,14 +2638,7 @@ do
 		"Utility", "Settings", "Radar & Intel", "Input", "Audio", "Info Panels", "Theme & Style", "Splash & Background",
 		"Murderer Role Tools", "Sheriff Role Tools", "Innocent Role Tools",
 	}
-	local ICONS = {
-		Movement = "🏃", Emotes = "🕺", Camera = "🎥", ["Player Labels"] = "🏷", ["HUD Panels"] = "📊",
-		["Role Info"] = "🎭", Visuals = "👁", Defense = "🛡", Utility = "🧰", Settings = "⚙", ["Radar & Intel"] = "📡",
-		Input = "🎮", Audio = "🔊", ["Info Panels"] = "ℹ", ["Theme & Style"] = "🎨", ["Splash & Background"] = "❄",
-		["Murderer Role Tools"] = "🔪", ["Sheriff Role Tools"] = "🔫", ["Innocent Role Tools"] = "🧍",
-	}
 	for _, category in ipairs(CATEGORIES) do
-		CATEGORY_ICONS[category] = ICONS[category]
 		if not FEATURES_BY_CATEGORY[category] then
 			FEATURES_BY_CATEGORY[category] = {}
 			table.insert(CATEGORY_ORDER, category)
