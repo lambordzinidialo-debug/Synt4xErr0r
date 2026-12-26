@@ -91,19 +91,19 @@ local Synt4xErr0r = {
 		-- Sheriff (синий) и для читаемого акцента (gold) в промпте не было —
 		-- это мои добавления в тон палитры, помечено ниже как ПРЕДПОЛОЖЕНИЕ.
 		colors = {
-			bgDark = Color3.fromRGB(230, 217, 255), -- лавандовый #E6D9FF, фон "углублений" (слайдер-трек, свитч OFF)
-			bgMid = Color3.fromRGB(255, 214, 232), -- розовый #FFD6E8, средний тон градиентов
-			neon = Color3.fromRGB(255, 143, 163), -- коралловый #FF8FA3, основной акцент (вкл. состояние)
-			neonBright = Color3.fromRGB(155, 126, 222), -- фиолетовый #9B7EDE, вторичный акцент (обводки)
-			white = Color3.fromRGB(255, 248, 240), -- кремовый #FFF8F0, базовая подложка карточек
-			lavender = Color3.fromRGB(122, 100, 148), -- приглушённый тёмный для подзаголовков (не из промпта, ПРЕДПОЛОЖЕНИЕ)
-			frostWhite = Color3.fromRGB(58, 46, 77), -- тёмный текст #3A2E4D, основной текст на светлом фоне
-			iceBlue = Color3.fromRGB(201, 245, 227), -- мятный #C9F5E3
-			gold = Color3.fromRGB(224, 82, 122), -- затемнённый коралл для значений/бейджей (ПРЕДПОЛОЖЕНИЕ: в промпте нет отдельного gold-акцента, яркий #FF8FA3 на кремовом фоне плохо читается)
-			red = Color3.fromRGB(255, 107, 129), -- Murderer: насыщенный коралл, отличим от акцента neon
-			blue = Color3.fromRGB(143, 168, 255), -- Sheriff: лавандово-голубой (ПРЕДПОЛОЖЕНИЕ: в промпте нет синего, добавлен в тон палитры для различимости ролей)
-			green = Color3.fromRGB(95, 217, 160), -- Innocent: затемнённый мятный для контраста с кремовым фоном
-			orange = Color3.fromRGB(255, 177, 153), -- персиковый, ПРЕДПОЛОЖЕНИЕ: в промпте нет отдельного orange
+			bgDark = Color3.fromRGB(8, 4, 18), -- почти чёрный фиолетовый, основной фон панели
+			bgMid = Color3.fromRGB(32, 14, 64), -- глубокий фиолетовый, средний тон градиентов
+			neon = Color3.fromRGB(168, 38, 255), -- насыщенный фиолетовый неон, основной акцент
+			neonBright = Color3.fromRGB(224, 84, 255), -- ярко-пурпурный, вторичный акцент/свечение
+			white = Color3.fromRGB(255, 255, 255), -- подложка карточек (полупрозрачная поверх тёмного)
+			lavender = Color3.fromRGB(216, 190, 255), -- светло-сиреневый для подзаголовков
+			frostWhite = Color3.fromRGB(245, 240, 255), -- почти белый, основной текст на тёмном фоне
+			iceBlue = Color3.fromRGB(165, 243, 252), -- голубой акцент для слайдеров/значений
+			gold = Color3.fromRGB(253, 230, 138), -- жёлтый для чисел/значений
+			red = Color3.fromRGB(239, 68, 68), -- Murderer
+			blue = Color3.fromRGB(96, 165, 250), -- Sheriff
+			green = Color3.fromRGB(74, 222, 128), -- Innocent
+			orange = Color3.fromRGB(249, 115, 22),
 		},
 
 		sizes = {
@@ -280,6 +280,11 @@ local ICON_BUILDERS = {
 			iconBar(p, w, 2.4, 11, 5 + i * 5, c, 0)
 		end
 	end,
+	Teleport = function(p, c)
+		iconRing(p, 18, 11, 11, c, 1.8)
+		iconRing(p, 8, 11, 11, c, 1.4)
+		iconBar(p, 9, 2.4, 15, 15, c, 45, 1)
+	end,
 	Emotes = function(p, c)
 		iconRing(p, 18, 11, 11, c)
 		iconBar(p, 2, 2, 7, 9, c, 0, 1)
@@ -390,18 +395,18 @@ local ICON_BUILDERS = {
 		iconBar(p, 9, 2, 11, 11, c, 45, 1)
 		iconBar(p, 9, 2, 11, 11, c, -45, 1)
 	end,
-	["Murderer Role Tools"] = function(p, c)
+	["Murderer"] = function(p, c)
 		iconBar(p, 22, 2.6, 11, 11, c, 40, 1) -- лезвие
 		iconBar(p, 7, 3.2, 1, 17, c, 40, 1) -- рукоять
 	end,
-	["Sheriff Role Tools"] = function(p, c)
+	["Sheriff"] = function(p, c)
 		-- Символ пистолета: затвор + ствол + рукоять под углом + спусковая скоба
 		iconBar(p, 16, 4, 10, 8, c, 0, 1.4) -- затвор/ствол
 		iconBar(p, 4, 4, 17, 9, c, 0, 1.4) -- мушка
 		iconBar(p, 6, 9, 5, 15, c, -18, 1.6) -- рукоять
 		iconRing(p, 5, 9, 14, c, 1.6) -- спусковая скоба
 	end,
-	["Innocent Role Tools"] = function(p, c)
+	["Innocent"] = function(p, c)
 		iconRing(p, 8, 11, 7, c, 1.6)
 		local body = create("Frame", {
 			Size = UDim2.fromOffset(13, 9), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(11, 12),
@@ -417,6 +422,7 @@ local ICON_BUILDERS = {
 -- взгляда, как у цветных наборов иконок (Notion/iOS-style app badges).
 local CATEGORY_BADGE = {
 	Movement = { Color3.fromRGB(255, 165, 92), Color3.fromRGB(255, 99, 72) },
+	Teleport = { Color3.fromRGB(129, 230, 217), Color3.fromRGB(13, 148, 136) },
 	Emotes = { Color3.fromRGB(255, 141, 203), Color3.fromRGB(236, 72, 153) },
 	Camera = { Color3.fromRGB(96, 165, 250), Color3.fromRGB(37, 99, 235) },
 	["Player Labels"] = { Color3.fromRGB(45, 212, 191), Color3.fromRGB(13, 148, 136) },
@@ -432,9 +438,9 @@ local CATEGORY_BADGE = {
 	["Info Panels"] = { Color3.fromRGB(103, 207, 253), Color3.fromRGB(2, 132, 199) },
 	["Theme & Style"] = { Color3.fromRGB(253, 186, 116), Color3.fromRGB(236, 72, 153) },
 	["Splash & Background"] = { Color3.fromRGB(253, 224, 140), Color3.fromRGB(245, 158, 11) },
-	["Murderer Role Tools"] = { Color3.fromRGB(252, 129, 129), Color3.fromRGB(185, 28, 28) },
-	["Sheriff Role Tools"] = { Color3.fromRGB(125, 180, 255), Color3.fromRGB(29, 78, 216) },
-	["Innocent Role Tools"] = { Color3.fromRGB(134, 239, 190), Color3.fromRGB(16, 185, 129) },
+	["Murderer"] = { Color3.fromRGB(252, 129, 129), Color3.fromRGB(185, 28, 28) },
+	["Sheriff"] = { Color3.fromRGB(125, 180, 255), Color3.fromRGB(29, 78, 216) },
+	["Innocent"] = { Color3.fromRGB(134, 239, 190), Color3.fromRGB(16, 185, 129) },
 }
 
 local function buildCategoryIcon(parent, category, _color)
@@ -607,6 +613,10 @@ local function updateWinterAndSplashVisuals(dt)
 	if State.ui.splashIcon and State.ui.splashIcon.Parent then
 		State.ui.splashIcon.Rotation = math.sin(t * 2.2) * 8
 	end
+	if State.ui.splashCube and State.ui.splashCube.model and State.ui.splashCube.model.Parent then
+		local cube = State.ui.splashCube
+		cube.model:PivotTo(cube.base * CFrame.Angles(t * 0.7, t * 1.1, 0))
+	end
 	if State.ui.splashGrad and State.ui.splashGrad.Parent then
 		State.ui.splashGrad.Rotation = (t * 90) % 360
 	end
@@ -655,7 +665,20 @@ local function updateWinterAndSplashVisuals(dt)
 			else
 				item.inst.BackgroundTransparency = 0.75 - 0.65 * wave
 			end
+			if item.kind == "spark" then
+				local travel = (t * item.driftSpeed * 0.015) % 1
+				local y = (item.baseY - travel) % 1
+				local pos = item.inst.Position
+				item.inst.Position = UDim2.new(pos.X.Scale, pos.X.Offset, y, 0)
+			end
 		end
+	end
+
+	-- Бегущий скан-луч по фону меню
+	local bg = State.ui.bg
+	if bg and bg.scanline and bg.scanline.Parent then
+		local travel = (t * 0.16) % 1.3 - 0.15
+		bg.scanline.Position = UDim2.fromScale(0, travel)
 	end
 
 	local snowSpeed = State.sliders["Snow Speed"] or 1
@@ -2002,29 +2025,29 @@ end
 -- Четыре темы фона ниже — ПРЕДПОЛОЖЕНИЕ (в промпте нет готовых пар
 -- "небо/облако" для разных тем, составлено из той же палитры).
 local BACKDROP_THEMES = {
-	["Sakura Sky"] = {
-		top = Color3.fromRGB(255, 224, 236), bottom = Color3.fromRGB(230, 217, 255),
-		cloudFar = Color3.fromRGB(255, 255, 255), cloudNear = Color3.fromRGB(255, 248, 240),
+	["Neon Grid"] = {
+		top = Color3.fromRGB(10, 4, 24), bottom = Color3.fromRGB(28, 8, 54),
+		gridColor = Color3.fromRGB(176, 60, 255),
 	},
-	["Mint Cloud"] = {
-		top = Color3.fromRGB(201, 245, 227), bottom = Color3.fromRGB(230, 217, 255),
-		cloudFar = Color3.fromRGB(255, 255, 255), cloudNear = Color3.fromRGB(255, 248, 240),
+	["Violet Matrix"] = {
+		top = Color3.fromRGB(6, 2, 16), bottom = Color3.fromRGB(40, 6, 70),
+		gridColor = Color3.fromRGB(217, 70, 239),
 	},
-	["Lavender Dream"] = {
-		top = Color3.fromRGB(230, 217, 255), bottom = Color3.fromRGB(255, 214, 232),
-		cloudFar = Color3.fromRGB(255, 248, 240), cloudNear = Color3.fromRGB(255, 255, 255),
+	["Cyber Rose"] = {
+		top = Color3.fromRGB(14, 2, 20), bottom = Color3.fromRGB(58, 10, 48),
+		gridColor = Color3.fromRGB(244, 63, 150),
 	},
-	["Coral Sunset"] = {
-		top = Color3.fromRGB(255, 214, 232), bottom = Color3.fromRGB(255, 177, 153),
-		cloudFar = Color3.fromRGB(255, 248, 240), cloudNear = Color3.fromRGB(255, 255, 255),
+	["Deep Space"] = {
+		top = Color3.fromRGB(2, 2, 10), bottom = Color3.fromRGB(18, 10, 42),
+		gridColor = Color3.fromRGB(96, 165, 250),
 	},
 }
-local BACKDROP_THEME_NAMES = { "Sakura Sky", "Mint Cloud", "Lavender Dream", "Coral Sunset" }
+local BACKDROP_THEME_NAMES = { "Neon Grid", "Violet Matrix", "Cyber Rose", "Deep Space" }
 
-local function buildAnimeBackdrop(content)
-	local theme = BACKDROP_THEMES[State.dropdowns["Backdrop Theme"]] or BACKDROP_THEMES["Sakura Sky"]
+local function buildNeonBackdrop(content)
+	local theme = BACKDROP_THEMES[State.dropdowns["Backdrop Theme"]] or BACKDROP_THEMES["Neon Grid"]
 	local root = create("Frame", {
-		Name = "ButtonBackdrop", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Colors.white,
+		Name = "ButtonBackdrop", Size = UDim2.fromScale(1, 1), BackgroundColor3 = theme.bottom,
 		BackgroundTransparency = 0.1, BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 2,
 	}, content)
 	local bg = { root = root, grad = addGradient(root, theme.top, theme.bottom, 90), stars = {}, garland = {}, scenery = {} }
@@ -2040,80 +2063,73 @@ local function buildAnimeBackdrop(content)
 		bg.image.Visible = true
 	end
 
-	-- Звёздочки/искорки (мерцают только при открытом меню)
-	for i = 1, 16 do
-		local star = create("TextLabel", {
-			Size = UDim2.fromOffset(14, 14), Position = UDim2.new(math.random(), 0, math.random() * 0.55, 0),
-			BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = math.random(8, 14),
-			TextColor3 = (i % 3 == 0) and Colors.gold or Colors.frostWhite, Text = (i % 4 == 0) and "✦" or "•", ZIndex = 1,
+	-- Перспективная неоновая сетка (пол), линии гуще и ярче внизу
+	local gridLines = {}
+	bg.gridLines = gridLines
+	local rowCount = 9
+	for i = 1, rowCount do
+		local progress = i / rowCount -- 0 (горизонт) .. 1 (низ экрана)
+		local y = 0.42 + progress * progress * 0.58
+		local line = create("Frame", {
+			Size = UDim2.new(1, 0, 0, 1 + math.floor(progress * 2)), Position = UDim2.fromScale(0, y),
+			BackgroundColor3 = theme.gridColor, BackgroundTransparency = 1 - (0.12 + progress * 0.55),
+			BorderSizePixel = 0, ZIndex = 1,
 		}, root)
-		table.insert(bg.stars, star)
-		table.insert(State.ui.bgTwinkle, { inst = star, kind = "text", rate = 1.5 + math.random() * 2, phase = math.random() * 6.28 })
+		table.insert(gridLines, line)
+		table.insert(bg.scenery, line)
 	end
-
-	-- Мягкое солнце/светлое пятно (замена луны под дневное пастельное небо)
-	local glowColor = theme.cloudNear
-	local sunGlow = create("Frame", {
-		Size = UDim2.fromOffset(56, 56), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.86, 0.2),
-		BackgroundColor3 = glowColor, BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 1,
-	}, root)
-	addCorner(sunGlow, 28)
-	local sun = create("Frame", {
-		Size = UDim2.fromOffset(30, 30), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.86, 0.2),
-		BackgroundColor3 = glowColor, BorderSizePixel = 0, ZIndex = 1,
-	}, root)
-	addCorner(sun, 15)
-	table.insert(bg.scenery, sunGlow)
-	table.insert(bg.scenery, sun)
-
-	-- Пушистые облака: несколько кругов внахлёст на двух дальностях
-	local function cloud(x, y, width, color)
-		local frame = create("Frame", { Size = UDim2.fromScale(width, width * 0.6), Position = UDim2.fromScale(x, y), BackgroundTransparency = 1, ZIndex = 2 }, root)
-		for _, offset in ipairs({ { 0.2, 0.5, 0.55 }, { 0.45, 0.15, 0.75 }, { 0.72, 0.4, 0.6 }, { 0.5, 0.65, 0.9 } }) do
-			local puff = create("Frame", {
-				Size = UDim2.fromScale(offset[3], offset[3]), AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromScale(offset[1], offset[2]), BackgroundColor3 = color, BorderSizePixel = 0,
-			}, frame)
-			create("UIAspectRatioConstraint", { AspectRatio = 1, DominantAxis = Enum.DominantAxis.Width }, puff)
-			create("UICorner", { CornerRadius = UDim.new(0.5, 0) }, puff)
-		end
-		table.insert(bg.scenery, frame)
-		return frame
-	end
-	bg.far = cloud(-0.1, 0.70, 0.9, theme.cloudFar)
-	bg.near = cloud(0.45, 0.80, 1.1, theme.cloudNear)
-	cloud(0.95, 0.60, 0.7, theme.cloudFar)
-
-	-- Сакура, звёздочки-искры и бант — лёгкий декор без перегруза
-	local props = {
-		{ "🌸", 0.12, 0.30, 26 }, { "🌸", 0.78, 0.22, 22 }, { "🌸", 0.30, 0.42, 18 },
-		{ "☁", 0.60, 0.34, 30 }, { "💗", 0.85, 0.50, 18 }, { "✦", 0.18, 0.55, 16 }, { "🎀", 0.68, 0.48, 20 },
-	}
-	for _, prop in ipairs(props) do
-		local label = create("TextLabel", {
-			Size = UDim2.fromOffset(prop[4] + 8, prop[4] + 8), AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(prop[2], prop[3]), BackgroundTransparency = 1, TextSize = prop[4],
-			TextTransparency = 0.15, Font = Enum.Font.GothamBold, Text = prop[1], ZIndex = 3,
+	local columnCount = 7
+	for i = 0, columnCount do
+		local x = i / columnCount
+		local spread = (x - 0.5) * 0.5 -- линии расходятся книзу, имитируя перспективу
+		local line = create("Frame", {
+			Size = UDim2.new(0, 2, 0.58, 0), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(x, spread * 40, 0.42, 0),
+			BackgroundColor3 = theme.gridColor, BackgroundTransparency = 0.78, BorderSizePixel = 0, Rotation = spread * 14,
+			ZIndex = 1,
 		}, root)
-		table.insert(bg.scenery, label)
+		table.insert(bg.scenery, line)
+		table.insert(gridLines, line)
 	end
 
-	-- Гирлянда из мягких огоньков сверху (уютный акцент)
+	-- Частицы-искры: плавный дрейф вверх с мерцанием (реиспользует bg.stars/twinkle)
+	for i = 1, 22 do
+		local spark = create("Frame", {
+			Size = UDim2.fromOffset(math.random(2, 4), math.random(2, 4)),
+			Position = UDim2.new(math.random(), 0, math.random(), 0),
+			BackgroundColor3 = (i % 4 == 0) and Colors.iceBlue or theme.gridColor, BorderSizePixel = 0, ZIndex = 2,
+		}, root)
+		addCorner(spark, 2)
+		table.insert(bg.stars, spark)
+		table.insert(State.ui.bgTwinkle, {
+			inst = spark, kind = "spark", rate = 0.6 + math.random() * 0.8, phase = math.random() * 6.28,
+			driftSpeed = 6 + math.random() * 14, baseY = math.random(),
+		})
+	end
+
+	-- Энергополоса сверху с узлами-светодиодами (замена гирлянды)
 	table.insert(bg.garland, create("Frame", {
-		Size = UDim2.new(1, 0, 0, 2), Position = UDim2.fromOffset(0, 8), BackgroundColor3 = Colors.neonBright,
-		BackgroundTransparency = 0.4, BorderSizePixel = 0, ZIndex = 4,
+		Size = UDim2.new(1, 0, 0, 2), Position = UDim2.fromOffset(0, 8), BackgroundColor3 = theme.gridColor,
+		BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 4,
 	}, root))
-	local palette = { Colors.red, Colors.gold, Colors.iceBlue, Colors.neonBright }
-	for i = 1, 14 do
-		local bulb = create("Frame", {
-			Size = UDim2.fromOffset(8, 8), AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new((i - 0.5) / 14, 0, 0, 9 + math.sin(i / 14 * math.pi) * 6),
-			BackgroundColor3 = palette[((i - 1) % #palette) + 1], BorderSizePixel = 0, ZIndex = 4,
+	local nodePalette = { Colors.neon, Colors.neonBright, Colors.iceBlue }
+	for i = 1, 12 do
+		local node = create("Frame", {
+			Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new((i - 0.5) / 12, 0, 0, 6), BackgroundColor3 = nodePalette[((i - 1) % #nodePalette) + 1],
+			BorderSizePixel = 0, ZIndex = 4,
 		}, root)
-		addCorner(bulb, 4)
-		table.insert(bg.garland, bulb)
-		table.insert(State.ui.bgTwinkle, { inst = bulb, kind = "frame", rate = 2 + math.random() * 2, phase = i })
+		addCorner(node, 3)
+		table.insert(bg.garland, node)
+		table.insert(State.ui.bgTwinkle, { inst = node, kind = "frame", rate = 2.4 + math.random() * 2.4, phase = i })
 	end
+
+	-- Бегущий скан-луч сверху вниз — постоянная фоновая анимация
+	bg.scanline = create("Frame", {
+		Name = "Scanline", Size = UDim2.new(1, 0, 0, 3), BackgroundColor3 = Colors.neonBright,
+		BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 3,
+	}, root)
+	addGradient(bg.scanline, Colors.neonBright, Colors.neonBright, 0)
+	table.insert(bg.scenery, bg.scanline)
 
 	State.ui.bg = bg
 	State.ui.backdrop = root
@@ -2276,7 +2292,7 @@ local function buildMainUI()
 		Name = "Content", Position = UDim2.fromOffset(110, 40), Size = UDim2.new(1, -110, 1, -40),
 		BackgroundTransparency = 1, ZIndex = 12,
 	}, panel)
-	buildAnimeBackdrop(content)
+	buildNeonBackdrop(content)
 	local scroll = create("ScrollingFrame", {
 		Name = "Cards", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
 		ScrollBarThickness = 4, ScrollBarImageColor3 = Colors.neonBright, CanvasSize = UDim2.new(),
@@ -2421,20 +2437,20 @@ function UI.playSplash()
 	local screen = getScreenSize(root)
 
 	local backdrop = create("Frame", {
-		Name = "FullScreenBackdrop", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Colors.white,
+		Name = "FullScreenBackdrop", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Colors.bgDark,
 		BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 200,
 	}, root)
-	addGradient(backdrop, Color3.fromRGB(255, 224, 236), Color3.fromRGB(224, 208, 255), 90) -- розовый -> лавандовый
-	UI.tween(backdrop, { BackgroundTransparency = 0.18 }, 0.35)
+	addGradient(backdrop, Color3.fromRGB(6, 2, 16), Color3.fromRGB(38, 8, 70), 90) -- чёрно-фиолетовый неон
+	UI.tween(backdrop, { BackgroundTransparency = 0.05 }, 0.35)
 
-	-- Сакура и искры splash (14–16 шт.)
+	-- Неоновые искры splash (14–16 шт.)
 	State.ui.splashSnowflakes = {}
 	for i = 1, math.random(14, 16) do
 		local pos = Vector2.new(math.random(0, math.floor(screen.X)), math.random(0, math.floor(screen.Y)))
 		local label = create("TextLabel", {
 			Size = UDim2.fromOffset(16, 16), Position = UDim2.fromOffset(pos.X, pos.Y), BackgroundTransparency = 1,
 			Font = Enum.Font.GothamBold, TextSize = math.random(12, 20), TextTransparency = 0.2,
-			TextColor3 = (i % 2 == 0) and Colors.neonBright or Colors.gold, Text = (i % 3 == 0) and "✦" or "🌸", ZIndex = 201,
+			TextColor3 = (i % 2 == 0) and Colors.neonBright or Colors.iceBlue, Text = (i % 3 == 0) and "✦" or "⚡", ZIndex = 201,
 		}, backdrop)
 		table.insert(State.ui.splashSnowflakes, {
 			label = label, pos = pos, phase = math.random() * math.pi * 2, amp = math.random(30, 70), speed = math.random(40, 90),
@@ -2467,26 +2483,67 @@ function UI.playSplash()
 	local fit = math.min(1, (screen.X * 0.95) / 390, (screen.Y * 0.9) / 224)
 	local card = create("Frame", {
 		Name = "SplashCard", Size = UDim2.fromOffset(390, 224), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Colors.white, BorderSizePixel = 0, ZIndex = 210,
+		Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Colors.bgMid, BorderSizePixel = 0, ZIndex = 210,
 	}, backdrop)
 	addCorner(card, 16)
-	addGradient(card, Color3.fromRGB(255, 248, 240), Color3.fromRGB(255, 214, 232), 135) -- кремовый -> розовый
+	addGradient(card, Color3.fromRGB(42, 16, 78), Color3.fromRGB(14, 6, 30), 135) -- тёмно-фиолетовый градиент
 	local cardStroke = addStroke(card, Colors.white, 2, 0)
 	State.ui.splashGrad = addGradient(cardStroke, Colors.neonBright, Colors.iceBlue, 0)
 	local cardScale = create("UIScale", { Scale = 0.88 * fit }, card)
 	UI.tween(cardScale, { Scale = fit }, 0.45, Enum.EasingStyle.Back)
 
-	local emblem = create("Frame", {
-		Name = "Emblem", Size = UDim2.fromOffset(58, 58), Position = UDim2.new(0.5, -29, 0, 16),
-		BackgroundColor3 = Colors.neon, BorderSizePixel = 0, ZIndex = 211,
+	-- 3D-голограмма: вращающийся проволочный куб в ViewportFrame (не человек,
+	-- не иллюстрация — просто геометрия, безопасно и красиво для "скриптерской" темы).
+	local emblem = create("ViewportFrame", {
+		Name = "Emblem3D", Size = UDim2.fromOffset(72, 72), Position = UDim2.new(0.5, -36, 0, 10),
+		BackgroundTransparency = 1, ZIndex = 211,
 	}, card)
-	addCorner(emblem, 29)
-	addGradient(emblem, Colors.neonBright, Colors.neon, 45)
-	create("TextLabel", {
-		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, TextSize = 30,
-		TextColor3 = Colors.white, Text = "S", ZIndex = 212,
-	}, emblem)
+	local cubeModel = Instance.new("Model")
+	cubeModel.Name = "HoloCube"
+	local function cubeEdge(a, b, color)
+		local part = Instance.new("Part")
+		part.Anchored = true
+		part.CanCollide = false
+		part.CastShadow = false
+		part.Material = Enum.Material.Neon
+		part.Color = color
+		part.Size = Vector3.new(0.05, 0.05, (b - a).Magnitude)
+		part.CFrame = CFrame.new((a + b) / 2, b)
+		part.Parent = cubeModel
+	end
+	local s = 0.85
+	local verts = {}
+	for _, dx in ipairs({ -s, s }) do
+		for _, dy in ipairs({ -s, s }) do
+			for _, dz in ipairs({ -s, s }) do
+				table.insert(verts, Vector3.new(dx, dy, dz))
+			end
+		end
+	end
+	local edgePairs = { { 1, 2 }, { 1, 3 }, { 1, 5 }, { 2, 4 }, { 2, 6 }, { 3, 4 }, { 3, 7 }, { 4, 8 }, { 5, 6 }, { 5, 7 }, { 6, 8 }, { 7, 8 } }
+	for _, pair in ipairs(edgePairs) do
+		cubeEdge(verts[pair[1]], verts[pair[2]], Colors.neonBright)
+	end
+	for i, v in ipairs(verts) do
+		local node = Instance.new("Part")
+		node.Shape = Enum.PartType.Ball
+		node.Anchored = true
+		node.CanCollide = false
+		node.CastShadow = false
+		node.Material = Enum.Material.Neon
+		node.Color = (i % 2 == 0) and Colors.iceBlue or Colors.neon
+		node.Size = Vector3.new(0.16, 0.16, 0.16)
+		node.CFrame = CFrame.new(v)
+		node.Parent = cubeModel
+	end
+	cubeModel.Parent = emblem
+	local cubeCam = Instance.new("Camera")
+	cubeCam.FieldOfView = 50
+	cubeCam.CFrame = CFrame.lookAt(Vector3.new(2.1, 1.5, 2.4), Vector3.zero)
+	cubeCam.Parent = emblem
+	emblem.CurrentCamera = cubeCam
 	State.ui.splashIcon = emblem
+	State.ui.splashCube = { model = cubeModel, base = cubeModel:GetPivot() }
 
 	create("TextLabel", {
 		Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 82), BackgroundTransparency = 1,
@@ -2500,7 +2557,7 @@ function UI.playSplash()
 	create("TextLabel", {
 		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 11,
 		TextColor3 = Colors.frostWhite, ZIndex = 212,
-		Text = string.format("MM2 • v%s • %d FUNC", Synt4xErr0r.Version, #FEATURES_ALL),
+		Text = string.format("⚡ MM2 • v%s • %d FUNC", Synt4xErr0r.Version, #FEATURES_ALL),
 	}, capsule)
 
 	local statusLabel = create("TextLabel", {
@@ -2526,7 +2583,7 @@ function UI.playSplash()
 		{ to = 25, text = "Инициализация ядра и проверка окружения...", duration = 0.7 },
 		{ to = 52, text = "Синхронизация сканера ролей и защиты раунда...", duration = 0.7 },
 		{ to = 78, text = "Калибровка визуальных маркеров, линий и Admin Fly...", duration = 0.7 },
-		{ to = 100, text = "Рендер пастельного фона, искр и UI...", duration = 0.8 },
+		{ to = 100, text = "⚡ Рендер неоновой сетки, частиц и UI...", duration = 0.8 },
 	}
 
 	task.spawn(function()
@@ -2627,9 +2684,9 @@ do
 	Config.gunDropName = Config.gunDropName or "GunDrop"
 
 	local CATEGORIES = {
-		"Movement", "Emotes", "Camera", "Player Labels", "HUD Panels", "Role Info", "Visuals", "Defense",
+		"Movement", "Teleport", "Emotes", "Camera", "Player Labels", "HUD Panels", "Role Info", "Visuals", "Defense",
 		"Utility", "Settings", "Radar & Intel", "Input", "Audio", "Info Panels", "Theme & Style", "Splash & Background",
-		"Murderer Role Tools", "Sheriff Role Tools", "Innocent Role Tools",
+		"Murderer", "Sheriff", "Innocent",
 	}
 	for _, category in ipairs(CATEGORIES) do
 		if not FEATURES_BY_CATEGORY[category] then
@@ -2730,6 +2787,14 @@ do
 		local murderer = State.round.murderer
 		if murderer and murderer ~= LocalPlayer then
 			return M.rootOf(murderer)
+		end
+		return nil
+	end
+
+	function M.sheriffRoot()
+		local sheriff = State.round.sheriff
+		if sheriff and sheriff ~= LocalPlayer then
+			return M.rootOf(sheriff)
 		end
 		return nil
 	end
@@ -3081,7 +3146,8 @@ do
 	reg("Movement", "Target Player", "textbox", "Ник или часть ника (для телепорта, камеры, ролей)", {
 		placeholder = "nickname",
 	})
-	reg("Movement", "Teleport To Target", "action", "Телепорт к игроку из Target Player", {
+	-- ══════════════ Teleport ══════════════
+	reg("Teleport", "TP Target", "action", "Телепорт к игроку из поля Target Player (Movement)", {
 		onRun = function()
 			local target = M.target()
 			local targetRoot = M.rootOf(target)
@@ -3091,6 +3157,58 @@ do
 				return
 			end
 			root.CFrame = targetRoot.CFrame * CFrame.new(0, 0, 3)
+		end,
+	})
+	reg("Teleport", "TP Murderer", "action", "Телепорт к убийце", {
+		onRun = function()
+			local targetRoot = M.murdererRoot()
+			local _, _, root = getCharacterParts()
+			if not targetRoot or not root then
+				UI.notify("TP Murderer: роль ещё не определена или это ты")
+				return
+			end
+			root.CFrame = targetRoot.CFrame * CFrame.new(0, 0, 3)
+		end,
+	})
+	reg("Teleport", "TP Sheriff", "action", "Телепорт к шерифу", {
+		onRun = function()
+			local targetRoot = M.sheriffRoot()
+			local _, _, root = getCharacterParts()
+			if not targetRoot or not root then
+				UI.notify("TP Sheriff: роль ещё не определена или это ты")
+				return
+			end
+			root.CFrame = targetRoot.CFrame * CFrame.new(0, 0, 3)
+		end,
+	})
+	-- ПРЕДПОЛОЖЕНИЕ: карта использует обычные Roblox SpawnLocation для спавна
+	-- (это стандарт для большинства игр, но не проверено лично в MM2).
+	-- Если такие объекты есть на карте — телепорт к случайному из них.
+	-- Если нет (например, кастомный спавн без SpawnLocation) — честный и
+	-- всегда рабочий запасной вариант: сброс персонажа через Humanoid.Health,
+	-- это гарантированно вернёт тебя туда, куда тебя заспавнила сама игра.
+	reg("Teleport", "TP Map", "action", "Если читер выкинул с карты — телепорт на случайный спавн (или сброс персонажа)", {
+		onRun = function()
+			local spawns = {}
+			for _, inst in ipairs(workspace:GetDescendants()) do
+				if inst:IsA("SpawnLocation") then
+					table.insert(spawns, inst)
+				end
+			end
+			local _, _, root = getCharacterParts()
+			if #spawns > 0 and root then
+				local chosen = spawns[math.random(1, #spawns)]
+				root.CFrame = chosen.CFrame + Vector3.new(0, 5, 0)
+				UI.notify("TP Map: телепорт на спавн")
+				return
+			end
+			local _, hum = getCharacterParts()
+			if hum then
+				UI.notify("TP Map: спавн-точки не найдены, делаю сброс персонажа")
+				hum.Health = 0
+			else
+				UI.notify("TP Map: персонаж не найден")
+			end
 		end,
 	})
 
@@ -3821,6 +3939,59 @@ do
 			end
 		end,
 	})
+	-- Автосбор монет: ЭВРИСТИКА, не факт. Я не знаю точное имя/класс монет
+	-- в этой версии MM2 — ищу любую BasePart, чьё имя содержит "coin"
+	-- (регистр не важен). Если у монет другое имя — этот список будет
+	-- пустым, и функция ничего не найдёт (не упадёт, просто не сработает).
+	local coinCache = {}
+	local coinScanAcc = 999
+	reg("Utility", "Auto Collect Coins", "toggle",
+		"Подбирает ближайшие монеты сам (эвристика по имени 'coin' в workspace)", {
+		onToggle = function(enabled)
+			if enabled then
+				if not has("firetouchinterest") then
+					reportMissing("firetouchinterest")
+					UI.notify("Auto Collect: нет firetouchinterest, не могу")
+					return false
+				end
+				coinScanAcc = 999
+				M.setTicker("autocoins", function(dt)
+					local _, _, root = getCharacterParts()
+					if not root then
+						return
+					end
+					coinScanAcc += dt
+					if coinScanAcc >= 1 then
+						coinScanAcc = 0
+						coinCache = {}
+						for _, inst in ipairs(workspace:GetDescendants()) do
+							if inst:IsA("BasePart") and string.find(string.lower(inst.Name), "coin") then
+								table.insert(coinCache, inst)
+							end
+						end
+					end
+					local radius = State.sliders["Coin Collect Range"]
+					for _, part in ipairs(coinCache) do
+						if part.Parent then
+							local ok, dist = pcall(function()
+								return (part.Position - root.Position).Magnitude
+							end)
+							if ok and dist <= radius then
+								pcall(firetouchinterest, root, part, 0)
+								pcall(firetouchinterest, root, part, 1)
+							end
+						end
+					end
+				end)
+			else
+				M.clearTicker("autocoins")
+			end
+			return true
+		end,
+	})
+	reg("Utility", "Coin Collect Range", "slider", "Радиус автосбора монет в студах", {
+		min = 5, max = 100, step = 5, default = 30,
+	})
 	reg("Utility", "Diagnostics", "action", "Вывести состояние в консоль", {
 		onRun = function()
 			local executor = "unknown"
@@ -4222,8 +4393,15 @@ do
 		local theme = BACKDROP_THEMES[State.dropdowns["Backdrop Theme"]]
 		if theme then
 			bg.grad.Color = ColorSequence.new(theme.top, theme.bottom)
-			bg.far.BackgroundColor3 = theme.hillFar
-			bg.near.BackgroundColor3 = theme.hillNear
+			bg.root.BackgroundColor3 = theme.bottom
+			for _, line in ipairs(bg.gridLines or {}) do
+				if line.Parent then
+					line.BackgroundColor3 = theme.gridColor
+				end
+			end
+			if bg.garland[1] and bg.garland[1].Parent then
+				bg.garland[1].BackgroundColor3 = theme.gridColor
+			end
 		end
 		bg.root.BackgroundTransparency = 1 - State.sliders["Backdrop Opacity"]
 	end
@@ -4261,8 +4439,8 @@ do
 			UI.playSplash()
 		end,
 	})
-	reg("Splash & Background", "Backdrop Theme", "dropdown", "Цвета пастельного фона", {
-		options = BACKDROP_THEME_NAMES, default = "Night Forest", onChange = M.applyBackdrop,
+	reg("Splash & Background", "Backdrop Theme", "dropdown", "Цвета неонового фона", {
+		options = BACKDROP_THEME_NAMES, default = "Neon Grid", onChange = M.applyBackdrop,
 	})
 	reg("Splash & Background", "Backdrop Opacity", "slider", "Яркость фона за карточками", {
 		min = 0.2, max = 1, step = 0.05, default = 0.9, onChange = M.applyBackdrop,
@@ -4326,14 +4504,14 @@ do
 
 	-- ══════════════ Murderer Role Tools ══════════════
 	-- Серверные действия (Stab/Throw) не реализованы: имена ремоутов неизвестны.
-	reg("Murderer Role Tools", "Equip Knife", "action", "Взять нож из Backpack", {
+	reg("Murderer", "Equip Knife", "action", "Взять нож из Backpack", {
 		onRun = function()
 			if not M.equipTool(Config.roleTools.murderer) then
 				UI.notify(Config.roleTools.murderer .. " не найден в Backpack")
 			end
 		end,
 	})
-	reg("Murderer Role Tools", "Auto Equip Knife", "toggle", "Автоматически брать нож", {
+	reg("Murderer", "Auto Equip Knife", "toggle", "Автоматически брать нож", {
 		onToggle = function(enabled)
 			if enabled then
 				M.setTicker("autoknife", M.autoEquipTicker(Config.roleTools.murderer))
@@ -4343,9 +4521,9 @@ do
 			return true
 		end,
 	})
-	regPlate("Murderer Role Tools", "Closest Victim", "Ближайший игрок, зелёный в Stab Range")
-	reg("Murderer Role Tools", "Stab Range", "slider", "Порог подсветки Closest Victim", { min = 2, max = 30, step = 1, default = 8 })
-	reg("Murderer Role Tools", "Face Nearest Player", "toggle", "Поворачивать персонажа к ближайшему", {
+	regPlate("Murderer", "Closest Victim", "Ближайший игрок, зелёный в Stab Range")
+	reg("Murderer", "Stab Range", "slider", "Порог подсветки Closest Victim", { min = 2, max = 30, step = 1, default = 8 })
+	reg("Murderer", "Face Nearest Player", "toggle", "Поворачивать персонажа к ближайшему", {
 		onToggle = function(enabled)
 			if enabled then
 				M.faceAcquire()
@@ -4361,7 +4539,21 @@ do
 			return true
 		end,
 	})
-	reg("Murderer Role Tools", "Victims Alive", "action", "Сколько живых целей", {
+	reg("Murderer", "Face Sheriff", "toggle", "Поворачивать персонажа к шерифу", {
+		onToggle = function(enabled)
+			if enabled then
+				M.faceAcquire()
+				M.setTicker("facesheriff", function()
+					M.faceTick(M.sheriffRoot)
+				end)
+			else
+				M.clearTicker("facesheriff")
+				M.faceRelease()
+			end
+			return true
+		end,
+	})
+	reg("Murderer", "Victims Alive", "action", "Сколько живых целей", {
 		onRun = function()
 			local count = 0
 			for _, player in ipairs(Players:GetPlayers()) do
@@ -4372,21 +4564,21 @@ do
 			UI.notify("Victims alive: " .. count)
 		end,
 	})
-	reg("Murderer Role Tools", "Knife Check", "action", "Где сейчас нож", {
+	reg("Murderer", "Knife Check", "action", "Где сейчас нож", {
 		onRun = function()
 			UI.notify("Knife: " .. M.toolState(Config.roleTools.murderer))
 		end,
 	})
 
 	-- ══════════════ Sheriff Role Tools ══════════════
-	reg("Sheriff Role Tools", "Equip Gun", "action", "Взять пистолет из Backpack", {
+	reg("Sheriff", "Equip Gun", "action", "Взять пистолет из Backpack", {
 		onRun = function()
 			if not M.equipTool(Config.roleTools.sheriff) then
 				UI.notify(Config.roleTools.sheriff .. " не найден в Backpack")
 			end
 		end,
 	})
-	reg("Sheriff Role Tools", "Auto Equip Gun", "toggle", "Автоматически брать пистолет", {
+	reg("Sheriff", "Auto Equip Gun", "toggle", "Автоматически брать пистолет", {
 		onToggle = function(enabled)
 			if enabled then
 				M.setTicker("autogun", M.autoEquipTicker(Config.roleTools.sheriff))
@@ -4396,7 +4588,7 @@ do
 			return true
 		end,
 	})
-	reg("Sheriff Role Tools", "Murderer Proximity Alert", "toggle", "Уведомление, если убийца ближе Alert Distance", {
+	reg("Sheriff", "Murderer Proximity Alert", "toggle", "Уведомление, если убийца ближе Alert Distance", {
 		onToggle = function(enabled)
 			if enabled then
 				M.setTicker("sheriffalert", M.proximityTicker("Alert Distance"))
@@ -4406,8 +4598,8 @@ do
 			return true
 		end,
 	})
-	reg("Sheriff Role Tools", "Alert Distance", "slider", "Дистанция тревоги в студах", { min = 10, max = 100, step = 5, default = 30 })
-	reg("Sheriff Role Tools", "Face Murderer", "toggle", "Поворачивать персонажа к убийце", {
+	reg("Sheriff", "Alert Distance", "slider", "Дистанция тревоги в студах", { min = 10, max = 100, step = 5, default = 30 })
+	reg("Sheriff", "Face Murderer", "toggle", "Поворачивать персонажа к убийце", {
 		onToggle = function(enabled)
 			if enabled then
 				M.faceAcquire()
@@ -4428,7 +4620,7 @@ do
 	-- Scriptable, а не баг скрипта; при желании отключай и используй "Face Murderer"
 	-- (поворот персонажа) вместо этого тумблера.
 	local sheriffCamOriginal
-	reg("Sheriff Role Tools", "View Murderer (Camera)", "toggle", "Камера сама смотрит на убийцу (см. предупреждение про WASD)", {
+	reg("Sheriff", "View Murderer (Camera)", "toggle", "Камера сама смотрит на убийцу (см. предупреждение про WASD)", {
 		onToggle = function(enabled)
 			local cam = workspace.CurrentCamera
 			if not cam then
@@ -4463,11 +4655,11 @@ do
 			return true
 		end,
 	})
-	regPlate("Sheriff Role Tools", "Murderer Compass", "Стрелка и дистанция до убийцы")
-	regPlate("Sheriff Role Tools", "Gun Status", "Пистолет: в руках / в Backpack / нет")
+	regPlate("Sheriff", "Murderer Compass", "Стрелка и дистанция до убийцы")
+	regPlate("Sheriff", "Gun Status", "Пистолет: в руках / в Backpack / нет")
 
 	-- ══════════════ Innocent Role Tools ══════════════
-	reg("Innocent Role Tools", "Danger Alert", "toggle", "Уведомление, если убийца ближе Danger Distance", {
+	reg("Innocent", "Danger Alert", "toggle", "Уведомление, если убийца ближе Danger Distance", {
 		onToggle = function(enabled)
 			if enabled then
 				M.setTicker("dangeralert", M.proximityTicker("Danger Distance"))
@@ -4477,8 +4669,8 @@ do
 			return true
 		end,
 	})
-	reg("Innocent Role Tools", "Danger Distance", "slider", "Дистанция тревоги в студах", { min = 10, max = 100, step = 5, default = 35 })
-	regPlate("Innocent Role Tools", "Safe Direction", "Стрелка от убийцы")
+	reg("Innocent", "Danger Distance", "slider", "Дистанция тревоги в студах", { min = 10, max = 100, step = 5, default = 35 })
+	regPlate("Innocent", "Safe Direction", "Стрелка от убийцы")
 
 	local gunDrop
 	local dropConn
@@ -4490,7 +4682,7 @@ do
 		end
 		return nil
 	end
-	reg("Innocent Role Tools", "Gun Drop Notifier", "toggle", "Сообщить, когда появился дроп '" .. Config.gunDropName .. "'", {
+	reg("Innocent", "Gun Drop Notifier", "toggle", "Сообщить, когда появился дроп '" .. Config.gunDropName .. "'", {
 		onToggle = function(enabled)
 			if dropConn then
 				dropConn:Disconnect()
@@ -4507,7 +4699,7 @@ do
 			return true
 		end,
 	})
-	reg("Innocent Role Tools", "Go To Gun Drop", "action", "Телепорт к дропу пистолета", {
+	reg("Innocent", "Go To Gun Drop", "action", "Телепорт к дропу пистолета", {
 		onRun = function()
 			if not gunDrop or not gunDrop.Parent then
 				gunDrop = workspace:FindFirstChild(Config.gunDropName, true)
@@ -4522,7 +4714,7 @@ do
 		end,
 	})
 	local savedSpot
-	reg("Innocent Role Tools", "Save Spot", "action", "Запомнить текущую позицию", {
+	reg("Innocent", "Save Spot", "action", "Запомнить текущую позицию", {
 		onRun = function()
 			local _, _, root = getCharacterParts()
 			if root then
@@ -4531,7 +4723,7 @@ do
 			end
 		end,
 	})
-	reg("Innocent Role Tools", "Return To Spot", "action", "Вернуться на сохранённую позицию", {
+	reg("Innocent", "Return To Spot", "action", "Вернуться на сохранённую позицию", {
 		onRun = function()
 			local _, _, root = getCharacterParts()
 			if not savedSpot or not root then
