@@ -7,9 +7,7 @@ local CoreGui = game:GetService("CoreGui")
 local ENV = (type(getgenv) == "function" and getgenv()) or _G
 
 local function safeCall(tag, fn, ...)
-	if type(fn) ~= "function" then
-		return false, nil
-	end
+	if type(fn) ~= "function" then return false, nil end
 	local results = table.pack(pcall(fn, ...))
 	local ok = results[1]
 	if not ok then
@@ -21,22 +19,14 @@ local function safeCall(tag, fn, ...)
 end
 
 local function isValidInstance(inst)
-	if typeof(inst) ~= "Instance" then
-		return false
-	end
-	local ok, parent = pcall(function()
-		return inst.Parent
-	end)
+	if typeof(inst) ~= "Instance" then return false end
+	local ok, parent = pcall(function() return inst.Parent end)
 	return ok and parent ~= nil
 end
 
 local function ensureNamecallDispatcher()
-	if ENV.Synt4xErr0r_NamecallInstalled then
-		return
-	end
-	if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then
-		return
-	end
+	if ENV.Synt4xErr0r_NamecallInstalled then return end
+	if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then return end
 	local ok = safeCall("NamecallDispatcher", function()
 		local oldNamecall
 		oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
@@ -45,22 +35,19 @@ local function ensureNamecallDispatcher()
 			if lp and self == lp and (method == "Kick" or method == "kick") then
 				ENV.Synt4xErr0r_KickCount = (ENV.Synt4xErr0r_KickCount or 0) + 1
 				ENV.Synt4xErr0r_LastKick = os.clock()
-				if ENV.Synt4xErr0r_KickCount > 1 then
-					return nil
-				end
+				if ENV.Synt4xErr0r_KickCount > 1 then return nil end
 			end
 
 			local ag = ENV.AutoGrabGun
-			if ag and not ag.inHook and ag.enabled and method == "FireServer" and typeof(self) == "Instance" and self:IsA("RemoteEvent") then
+			if ag and not ag.inHook and ag.enabled and method == "FireServer"
+				and typeof(self) == "Instance" and self:IsA("RemoteEvent") then
 				local target = ag.remotes and ag.remotes[self]
 				local allowed = isValidInstance(target)
 				if not allowed and type(ag.lowerMatch) == "function" and type(ag.REMOTE_KEYWORDS) == "table" then
 					if ag.lowerMatch(self.Name, ag.REMOTE_KEYWORDS) then
 						for cand in pairs(ag.cache) do
 							if isValidInstance(cand) and (self == cand or self:IsDescendantOf(cand)) then
-								target = cand
-								allowed = true
-								break
+								target = cand; allowed = true; break
 							end
 						end
 					end
@@ -68,17 +55,14 @@ local function ensureNamecallDispatcher()
 				if allowed then
 					ag.inHook = true
 					local argc = select("#", ...)
-					if argc == 0 then
-						ag.inHook = false
-						return oldNamecall(self)
-					end
+					if argc == 0 then ag.inHook = false; return oldNamecall(self) end
 					local args = table.pack(...)
 					local changed = false
 					for i = 1, argc do
 						local a = args[i]
-						if typeof(a) == "Instance" and a ~= target and isValidInstance(a) and a:IsDescendantOf(target) then
-							args[i] = target
-							changed = true
+						if typeof(a) == "Instance" and a ~= target and isValidInstance(a)
+							and a:IsDescendantOf(target) then
+							args[i] = target; changed = true
 						end
 					end
 					local res
@@ -97,15 +81,11 @@ local function ensureNamecallDispatcher()
 		ENV.Synt4xErr0r_GuardNamecall = oldNamecall
 		ENV.Synt4xErr0r_NamecallInstalled = true
 	end)
-	if not ok then
-		ENV.Synt4xErr0r_NamecallInstalled = false
-	end
+	if not ok then ENV.Synt4xErr0r_NamecallInstalled = false end
 end
 
 local function setupClientGuards(player)
-	if not player or ENV.Synt4xErr0r_GuardsInstalled then
-		return
-	end
+	if not player or ENV.Synt4xErr0r_GuardsInstalled then return end
 	ENV.Synt4xErr0r_GuardsInstalled = true
 	ENV.Synt4xErr0r_KickCount = ENV.Synt4xErr0r_KickCount or 0
 
@@ -131,9 +111,7 @@ local function setupClientGuards(player)
 				if self == player then
 					ENV.Synt4xErr0r_KickCount += 1
 					ENV.Synt4xErr0r_LastKick = os.clock()
-					if ENV.Synt4xErr0r_KickCount > 1 then
-						return nil
-					end
+					if ENV.Synt4xErr0r_KickCount > 1 then return nil end
 				end
 				return oldKick(self, ...)
 			end)
@@ -145,34 +123,32 @@ end
 local function setupMainMM2()
 	local player = Players.LocalPlayer
 	if not player then return end
-
 	setupClientGuards(player)
 
-	local ROLE_NAMES = {
-		Murderer = "Мардер",
-		Sheriff = "Шериф",
-		Innocent = "Мирный",
-	}
-
-	local REMOTE_KEYWORDS = {
-		"shoot", "fire", "gun", "revolver", "pistol", "attack", "hit", "remote",
-	}
+	local ROLE_NAMES = { Murderer = "Мардер", Sheriff = "Шериф", Innocent = "Мирный" }
+	local REMOTE_KEYWORDS = { "shoot", "fire", "gun", "revolver", "pistol", "attack", "hit" }
 
 	local CONFIG = {
-		Radius = 320,
+		Radius = 350,
 		SafeDistance = 0.5,
 		Cooldown = 0.25,
-		AimLockTime = 0.25,
-		FireTimeout = 0.14,
-		AimSmoothness = 0.94,
-		AimAngleThresholdRad = math.rad(3.5),
+		AimLockTime = 0.28,
+		FireTimeout = 0.12,
+		AimSmoothness = 0.95,
+		AimAngleThresholdRad = math.rad(5),
 		RevealTime = 5,
-		DragThreshold = 12,
+		DragThreshold = 14,
 		UpdateInterval = 0.5,
 		DropScanInterval = 2.0,
-		ButtonSize = 52,
+		ButtonSize = 56,
 		PanelPos = UDim2.new(0, 4, 0, 4),
 		PanelSize = UDim2.fromOffset(154, 138),
+
+		-- === НОВЫЕ ПАРАМЕТРЫ ===
+		TargetAllPlayers = true,        -- если мёрдер не найден, целиться в ближайшего живого
+		RequireLineOfSight = true,      -- проверять LOS до цели
+		UseVirtualClickFallback = true, -- фолбэк через VirtualUser, если Activate не сработал
+		CooldownMultiplier = 1.0,
 	}
 
 	ENV.Synt4xErr0r_MainSession = (ENV.Synt4xErr0r_MainSession or 0) + 1
@@ -186,20 +162,14 @@ local function setupMainMM2()
 	local conns = {}
 	ENV.Synt4xErr0r_MainConns = conns
 
-	local function isAliveSession()
-		return ENV.Synt4xErr0r_MainSession == sessionId
-	end
+	local function isAliveSession() return ENV.Synt4xErr0r_MainSession == sessionId end
 
 	local function getGuiParent()
 		local parent
 		safeCall("gethui", function()
-			if gethui then
-				parent = gethui()
-			end
+			if gethui then parent = gethui() end
 		end)
-		if not parent then
-			parent = player:WaitForChild("PlayerGui", 5)
-		end
+		if not parent then parent = player:WaitForChild("PlayerGui", 5) end
 		return parent
 	end
 
@@ -208,9 +178,7 @@ local function setupMainMM2()
 
 	for _, name in ipairs({ "ShotButtonGui", "Synt4xErr0r_MM2_Gui" }) do
 		local old = guiParent:FindFirstChild(name)
-		if old then
-			safeCall("DestroyOldGui", function() old:Destroy() end)
-		end
+		if old then safeCall("DestroyOldGui", function() old:Destroy() end) end
 	end
 
 	local gui = Instance.new("ScreenGui")
@@ -280,6 +248,7 @@ local function setupMainMM2()
 	button.TextSize = 20
 	button.Active = true
 	button.AutoButtonColor = false
+	button.ZIndex = 10
 	button.Parent = gui
 	Instance.new("UICorner", button).CornerRadius = UDim.new(1, 0)
 
@@ -324,11 +293,8 @@ local function setupMainMM2()
 				for _, item in ipairs(container:GetChildren()) do
 					if item:IsA("Tool") then
 						local kind = classifyToolName(item.Name)
-						if kind == "Knife" then
-							hasKnife = true
-						elseif kind == "Gun" and not gunTool then
-							gunTool = item
-						end
+						if kind == "Knife" then hasKnife = true
+						elseif kind == "Gun" and not gunTool then gunTool = item end
 					end
 				end
 			end
@@ -338,15 +304,13 @@ local function setupMainMM2()
 		local alive = hum ~= nil and hum.Health > 0
 
 		local role = "Innocent"
-		if hasKnife then
-			role = "Murderer"
-		elseif gunTool then
-			role = "Sheriff"
-		end
+		if hasKnife then role = "Murderer"
+		elseif gunTool then role = "Sheriff" end
 
 		return role, gunTool, hasKnife, alive
 	end
 
+	-- ИСПРАВЛЕНО: корректная логика firerate/cooldown
 	local function getGunStats(gun)
 		local cooldown = CONFIG.Cooldown
 		local ammo = nil
@@ -359,14 +323,17 @@ local function setupMainMM2()
 			if d:IsA("ValueBase") then
 				local val = nil
 				pcall(function() val = d.Value end)
-				if lname == "firerate" or lname == "fire_rate" or lname == "cooldown" then
+				if lname == "firerate" or lname == "fire_rate" then
 					if type(val) == "number" and val > 0 then
-						cooldown = math.max(cooldown, val > 2 and (1 / val) or val)
+						-- firerate — это выстрелов в секунду
+						cooldown = math.max(cooldown, 1 / val)
+					end
+				elseif lname == "cooldown" then
+					if type(val) == "number" and val > 0 then
+						cooldown = math.max(cooldown, val)
 					end
 				elseif lname == "ammo" then
-					if type(val) == "number" then
-						ammo = val
-					end
+					if type(val) == "number" then ammo = val end
 				elseif string.find(lname, "reload", 1, true) then
 					hasReload = true
 				end
@@ -374,22 +341,19 @@ local function setupMainMM2()
 				hasReload = true
 			end
 		end
-		return math.min(cooldown, 0.5), ammo, hasReload
+		-- Не ограничиваем сверху 0.45, разрешаем до 2.0с (долгая перезарядка)
+		return math.clamp(cooldown * CONFIG.CooldownMultiplier, 0.05, 2.0), ammo, hasReload
 	end
 
 	local lastDropCheck = 0
 	local cachedDropState = false
 	local function hasDroppedGun()
 		local now = os.clock()
-		if now - lastDropCheck < CONFIG.DropScanInterval then
-			return cachedDropState
-		end
+		if now - lastDropCheck < CONFIG.DropScanInterval then return cachedDropState end
 		lastDropCheck = now
 		local found = false
 		safeCall("DropScan", function()
-			if Workspace:FindFirstChild("GunDrop", true) then
-				found = true
-			end
+			if Workspace:FindFirstChild("GunDrop", true) then found = true end
 		end)
 		cachedDropState = found
 		return found
@@ -399,6 +363,7 @@ local function setupMainMM2()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
 	rayParams.IgnoreWater = true
 
+	-- ИСПРАВЛЕНО: теперь функция реально используется
 	local function isClearLine(origin, targetPos, ignoreA, ignoreB)
 		if not origin or not targetPos then return true end
 		local dir = targetPos - origin
@@ -407,24 +372,16 @@ local function setupMainMM2()
 		for _ = 1, 5 do
 			rayParams.FilterDescendantsInstances = exclude
 			local ok, result = safeCall("Raycast", Workspace.Raycast, Workspace, origin, dir, rayParams)
-			if not ok or not result then
-				return true
-			end
+			if not ok or not result then return true end
 			local hit = result.Instance
-			if not isValidInstance(hit) then
-				return true
-			end
-			if hit:IsA("Terrain") then
-				return false
-			end
+			if not isValidInstance(hit) then return true end
+			if hit:IsA("Terrain") then return false end
 			local canCollide, transparency = true, 0
 			pcall(function()
 				canCollide = hit.CanCollide
 				transparency = hit.Transparency
 			end)
-			if canCollide and transparency < 0.9 then
-				return false
-			end
+			if canCollide and transparency < 0.9 then return false end
 			table.insert(exclude, hit)
 		end
 		return true
@@ -436,7 +393,9 @@ local function setupMainMM2()
 
 	local cachedTarget = nil
 	local cachedTargetClock = -1
+	local lastTargetDebug = ""
 
+	-- ИСПРАВЛЕНО: fallback на всех живых игроков, если мёрдер не найден
 	local function getTargetData(forceRefresh)
 		local now = os.clock()
 		if not forceRefresh and (now - cachedTargetClock) < 0.016 then
@@ -445,23 +404,16 @@ local function setupMainMM2()
 		cachedTargetClock = now
 
 		local myChar = player.Character
-		if not isValidInstance(myChar) then
-			cachedTarget = nil
-			return nil
-		end
+		if not isValidInstance(myChar) then cachedTarget = nil; return nil end
 		local myHum = myChar:FindFirstChildOfClass("Humanoid")
 		if not myHum or myHum.Health <= 0 or hasForceField(myChar) then
-			cachedTarget = nil
-			return nil
+			cachedTarget = nil; return nil
 		end
 		local myRoot = myChar:FindFirstChild("HumanoidRootPart")
 		local myHead = myChar:FindFirstChild("Head")
 		local origin = (isValidInstance(myHead) and myHead.Position)
 			or (isValidInstance(myRoot) and myRoot.Position)
-		if not origin then
-			cachedTarget = nil
-			return nil
-		end
+		if not origin then cachedTarget = nil; return nil end
 
 		local cam = Workspace.CurrentCamera
 		local camCF = cam and cam.CFrame
@@ -471,46 +423,72 @@ local function setupMainMM2()
 		local bestTarget = nil
 		local bestAngle = math.huge
 		local bestDist = math.huge
+		local bestIsMurderer = false
+
+		local function consider(other, isMurderer)
+			local model = other.Character
+			if not isValidInstance(model) or hasForceField(model) then return end
+			local hum = model:FindFirstChildOfClass("Humanoid")
+			local head = model:FindFirstChild("Head")
+			local root = model:FindFirstChild("HumanoidRootPart")
+			if not hum or hum.Health <= 0 or not isValidInstance(root) then return end
+			local aimPart = isValidInstance(head) and head or root
+			local dist = (aimPart.Position - origin).Magnitude
+			if dist < CONFIG.SafeDistance or dist > CONFIG.Radius then return end
+			if CONFIG.RequireLineOfSight then
+				if not isClearLine(origin, aimPart.Position, myChar, model) then return end
+			end
+			local toTarget = (aimPart.Position - camPos)
+			local angle = 0
+			if camLook and toTarget.Magnitude > 0.001 then
+				local dot = math.clamp(camLook:Dot(toTarget.Unit), -1, 1)
+				angle = math.acos(dot)
+			end
+			-- Приоритет мёрдеру: если нашли мёрдера — он всегда выигрывает
+			local better = false
+			if isMurderer and not bestIsMurderer then
+				better = true
+			elseif isMurderer == bestIsMurderer then
+				if angle < bestAngle or (math.abs(angle - bestAngle) < 0.03 and dist < bestDist) then
+					better = true
+				end
+			end
+			if better then
+				bestAngle = angle
+				bestDist = dist
+				bestIsMurderer = isMurderer
+				bestTarget = {
+					player = other, model = model, hum = hum, root = root,
+					head = isValidInstance(head) and head or root,
+					part = aimPart, origin = origin, dist = dist,
+					isMurderer = isMurderer,
+				}
+			end
+		end
 
 		for _, other in ipairs(Players:GetPlayers()) do
 			if other ~= player then
 				local role, _, _, alive = scanPlayer(other)
-				if role == "Murderer" and alive then
-					local model = other.Character
-					if isValidInstance(model) and not hasForceField(model) then
-						local hum = model:FindFirstChildOfClass("Humanoid")
-						local head = model:FindFirstChild("Head")
-						local root = model:FindFirstChild("HumanoidRootPart")
-						if hum and hum.Health > 0 and isValidInstance(root) then
-							local aimPart = isValidInstance(head) and head or root
-							local dist = (aimPart.Position - origin).Magnitude
-							if dist >= CONFIG.SafeDistance and dist <= CONFIG.Radius then
-								local toTarget = (aimPart.Position - camPos)
-								local angle = 0
-								if camLook and toTarget.Magnitude > 0.001 then
-									local dot = math.clamp(camLook:Dot(toTarget.Unit), -1, 1)
-									angle = math.acos(dot)
-								end
-								if angle < bestAngle or (math.abs(angle - bestAngle) < 0.02 and dist < bestDist) then
-									bestAngle = angle
-									bestDist = dist
-									bestTarget = {
-										player = other,
-										model = model,
-										hum = hum,
-										root = root,
-										head = isValidInstance(head) and head or root,
-										part = aimPart,
-										origin = origin,
-										dist = dist,
-									}
-								end
-							end
-						end
-					end
+				if alive then
+					consider(other, role == "Murderer")
 				end
 			end
 		end
+
+		-- ФОЛБЭК: если мёрдера нет и разрешено — целимся в любого живого
+		if not bestTarget and CONFIG.TargetAllPlayers then
+			for _, other in ipairs(Players:GetPlayers()) do
+				if other ~= player then
+					local _, _, _, alive = scanPlayer(other)
+					if alive then consider(other, false) end
+				end
+			end
+		end
+
+		lastTargetDebug = bestTarget
+			and string.format("[TARGET] %s (%s, %d)", bestTarget.player.Name,
+				bestTarget.isMurderer and "MURDERER" or "ANY", math.floor(bestTarget.dist))
+			or "[TARGET] none"
 
 		cachedTarget = bestTarget
 		return bestTarget
@@ -539,15 +517,11 @@ local function setupMainMM2()
 		pcall(function()
 			vel = target.root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
 		end)
-		if vel.Magnitude > 95 then
-			vel = vel.Unit * 95
-		end
+		if vel.Magnitude > 95 then vel = vel.Unit * 95 end
 		local center = isValidInstance(target.head) and target.head.Position or target.part.Position
 		local predicted = center + vel * lead
 		local offset = predicted - center
-		if offset.Magnitude > 0.4 then
-			predicted = center + offset.Unit * 0.4
-		end
+		if offset.Magnitude > 0.4 then predicted = center + offset.Unit * 0.4 end
 		return predicted
 	end
 
@@ -562,27 +536,36 @@ local function setupMainMM2()
 		end
 	end
 
+	-- ИСПРАВЛЕНО: честная проверка успеха + фолбэк VirtualUser
 	local function fireGun(gun, target)
-		local method = ENV.Synt4xErr0r_FireMethod
+		if not isValidInstance(gun) then return false end
+
 		local function tryActivate()
 			if type(gun.Activate) == "function" then
-				local ok = pcall(gun.Activate, gun)
-				if ok then
-					return true
-				end
+				return (pcall(gun.Activate, gun))
 			end
 			return false
 		end
+
+		local function tryVirtualClick()
+			if not CONFIG.UseVirtualClickFallback then return false end
+			local ok = safeCall("VirtualClick", function()
+				local vu = game:GetService("VirtualUser")
+				vu:CaptureController()
+				vu:ClickButton1(Vector2.new(0, 0))
+			end)
+			return ok
+		end
+
 		local function tryRemote()
+			if not target or not isValidInstance(target.part) then return false end
 			for _, d in ipairs(gun:GetDescendants()) do
 				if d:IsA("RemoteEvent") then
 					local lname = string.lower(d.Name)
 					for _, kw in ipairs(REMOTE_KEYWORDS) do
 						if string.find(lname, kw, 1, true) then
-							local ok = pcall(d.FireServer, d, target and target.part and target.part.Position)
-							if ok then
-								return true
-							end
+							local ok = pcall(d.FireServer, d, target.part.Position)
+							if ok then return true end
 						end
 					end
 				end
@@ -590,23 +573,11 @@ local function setupMainMM2()
 			return false
 		end
 
-		if method == "remote" then
-			if tryRemote() then return true end
-			if tryActivate() then
-				ENV.Synt4xErr0r_FireMethod = "activate"
-				return true
-			end
-			return false
-		end
-
-		if tryActivate() then
-			ENV.Synt4xErr0r_FireMethod = "activate"
-			return true
-		end
-		if tryRemote() then
-			ENV.Synt4xErr0r_FireMethod = "remote"
-			return true
-		end
+		-- Порядок: Activate -> VirtualClick -> Remote
+		-- НЕ запоминаем метод в ENV, чтобы не залипать на нерабочем
+		if tryActivate() then return true end
+		if tryVirtualClick() then return true end
+		if tryRemote() then return true end
 		return false
 	end
 
@@ -615,25 +586,42 @@ local function setupMainMM2()
 		local myChar = player.Character
 		local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
 		local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-		if not isValidInstance(myChar) or not myHum or myHum.Health <= 0 or not isValidInstance(myRoot) then return end
+		if not isValidInstance(myChar) or not myHum or myHum.Health <= 0 or not isValidInstance(myRoot) then
+			return
+		end
 
 		local _, gun = scanPlayer(player)
-		if not isValidInstance(gun) then return end
+		if not isValidInstance(gun) then
+			ENV.Synt4xErr0r_LastError = "shoot: no gun in inventory"
+			return
+		end
 
 		local gunCooldown, ammo, hasReload = getGunStats(gun)
-		if ammo == 0 and hasReload then return end
-		if os.clock() - lastShot < gunCooldown then return end
+		if ammo == 0 and hasReload then
+			ENV.Synt4xErr0r_LastError = "shoot: ammo=0, needs reload"
+			return
+		end
+		if os.clock() - lastShot < gunCooldown then
+			ENV.Synt4xErr0r_LastError = "shoot: cooldown"
+			return
+		end
 
 		shooting = true
 		btnStroke.Color = Color3.fromRGB(255, 220, 80)
 
 		safeCall("ShootSequence", function()
 			if gun.Parent ~= myChar then
-				for _ = 1, 2 do
+				for _ = 1, 3 do
 					pcall(function() myHum:EquipTool(gun) end)
 					task.wait(0.03)
 					if gun.Parent == myChar then break end
 				end
+			end
+
+			local equippedGun = gun.Parent == myChar and gun or myChar:FindFirstChildOfClass("Tool")
+			if not isValidInstance(equippedGun) then
+				ENV.Synt4xErr0r_LastError = "shoot: equip failed"
+				return
 			end
 
 			local startClock = os.clock()
@@ -648,14 +636,12 @@ local function setupMainMM2()
 					local curChar = player.Character
 					local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
 					if not isValidInstance(curChar) or not curHum or curHum.Health <= 0 then
-						done = true
-						return
+						done = true; return
 					end
-					if now - startClock > CONFIG.AimLockTime then
-						done = true
-						return
-					end
+					if now - startClock > CONFIG.AimLockTime then done = true; return end
 
+					local activeTool = isValidInstance(equippedGun) and equippedGun.Parent == curChar
+						and equippedGun or curChar:FindFirstChildOfClass("Tool")
 					local freshTarget = getTargetData(true)
 					local cam = Workspace.CurrentCamera
 					local elapsed = now - startClock
@@ -667,20 +653,24 @@ local function setupMainMM2()
 							local toAim = (aimPos - camCF.Position)
 							if toAim.Magnitude > 0.001 then
 								local goalCF = CFrame.lookAt(camCF.Position, aimPos)
-								local alpha = elapsed < 0.02 and 1 or CONFIG.AimSmoothness
+								local alpha = elapsed < 0.03 and 1 or CONFIG.AimSmoothness
 								cam.CFrame = camCF:Lerp(goalCF, alpha)
 								local angle = math.acos(math.clamp(cam.CFrame.LookVector:Dot(toAim.Unit), -1, 1))
-								if not fired and gun.Parent == curChar and (angle < CONFIG.AimAngleThresholdRad or elapsed >= CONFIG.FireTimeout) then
-									if fireGun(gun, freshTarget) then
+								if not fired and activeTool
+									and (angle < CONFIG.AimAngleThresholdRad or elapsed >= CONFIG.FireTimeout) then
+									if fireGun(activeTool, freshTarget) then
 										fired = true
 										lastShot = os.clock()
+										ENV.Synt4xErr0r_LastShotInfo = lastTargetDebug
 										done = true
 									end
 								end
 							end
 						end
-					elseif not fired and gun.Parent == curChar and elapsed >= CONFIG.FireTimeout then
-						if fireGun(gun, nil) then
+					elseif not fired and activeTool and elapsed >= CONFIG.FireTimeout then
+						-- ИСПРАВЛЕНО: стреляем даже если цели нет (фолбэк вперёд)
+						local fallbackTarget = getTargetData(false)
+						if fireGun(activeTool, fallbackTarget) then
 							fired = true
 							lastShot = os.clock()
 							done = true
@@ -689,7 +679,7 @@ local function setupMainMM2()
 				end)
 			end)
 
-			while not done and os.clock() - startClock <= CONFIG.AimLockTime + 0.03 do
+			while not done and os.clock() - startClock <= CONFIG.AimLockTime + 0.04 do
 				task.wait(0.015)
 			end
 			stopAimLock()
@@ -759,16 +749,22 @@ local function setupMainMM2()
 			if input ~= trackedInput then return end
 			local wasTap = movedDist < CONFIG.DragThreshold
 			trackedInput = nil
-			if wasTap then
-				task.spawn(shoot)
-			end
+			if wasTap then task.spawn(shoot) end
+		end)
+	end))
+
+	table.insert(conns, button.Activated:Connect(function()
+		safeCall("BtnActivated", function()
+			if movedDist < CONFIG.DragThreshold then task.spawn(shoot) end
 		end)
 	end))
 
 	table.insert(conns, UserInputService.InputEnded:Connect(function(input)
 		safeCall("GlobalInputEnded", function()
 			if input == trackedInput then
+				local wasTap = movedDist < CONFIG.DragThreshold
 				trackedInput = nil
+				if wasTap then task.spawn(shoot) end
 			end
 		end)
 	end))
@@ -811,9 +807,7 @@ local function setupMainMM2()
 				for _, other in ipairs(Players:GetPlayers()) do
 					if other ~= player then
 						local role, _, hasKnife, alive = scanPlayer(other)
-						if role == "Murderer" and alive then
-							activeMurderer = other.Name
-						end
+						if role == "Murderer" and alive then activeMurderer = other.Name end
 						local shortName = string.sub(other.Name, 1, 12)
 						local tag = hasKnife and "!" or ""
 						local deadTag = alive and "" or " (x)"
@@ -821,9 +815,8 @@ local function setupMainMM2()
 					end
 				end
 
-				if gunDropped then
-					table.insert(lines, "GunDrop: ДА")
-				end
+				if gunDropped then table.insert(lines, "GunDrop: ДА") end
+				if lastTargetDebug ~= "" then table.insert(lines, lastTargetDebug) end
 
 				if activeMurderer then
 					if activeMurderer ~= lastRevealed then
@@ -922,9 +915,7 @@ local function setupAutoGrabGun()
 		if not isValidInstance(obj) then return false end
 		for _, plr in ipairs(Players:GetPlayers()) do
 			local char = plr.Character
-			if char and (obj == char or obj:IsDescendantOf(char)) then
-				return true
-			end
+			if char and (obj == char or obj:IsDescendantOf(char)) then return true end
 		end
 		return obj:IsA("Humanoid") or obj:IsA("Motor6D")
 	end
@@ -964,9 +955,7 @@ local function setupAutoGrabGun()
 	end
 
 	local function refreshPanelText()
-		if isValidInstance(state.panelLabel) then
-			state.panelLabel.Text = state.lastSummary
-		end
+		if isValidInstance(state.panelLabel) then state.panelLabel.Text = state.lastSummary end
 	end
 
 	local function analyzeGun(model)
@@ -980,19 +969,15 @@ local function setupAutoGrabGun()
 		safeCall("AGDescendants", function() descendants = model:GetDescendants() end)
 
 		for _, d in ipairs(descendants) do
-			if d:IsA("BasePart") then
-				partsCount += 1
-			elseif d:IsA("ProximityPrompt") then
-				table.insert(prompts, d)
-			elseif d:IsA("ClickDetector") then
-				table.insert(clicks, d)
+			if d:IsA("BasePart") then partsCount += 1
+			elseif d:IsA("ProximityPrompt") then table.insert(prompts, d)
+			elseif d:IsA("ClickDetector") then table.insert(clicks, d)
 			elseif d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
 				table.insert(remotes, d)
 				if d:IsA("RemoteEvent") and lowerMatch(d.Name, REMOTE_KEYWORDS) then
 					state.remotes[d] = model
 				end
-			elseif d:IsA("TouchTransmitter") then
-				table.insert(touches, d)
+			elseif d:IsA("TouchTransmitter") then table.insert(touches, d)
 			elseif d:IsA("ValueBase") then
 				local valStr = ""
 				pcall(function() valStr = tostring(d.Value) end)
@@ -1016,13 +1001,8 @@ local function setupAutoGrabGun()
 		local firstMethod = order[1] or "touch"
 
 		local profile = {
-			name = model.Name,
-			verdict = verdict,
-			firstMethod = firstMethod,
-			prompts = prompts,
-			clicks = clicks,
-			touches = touches,
-			remotes = remotes,
+			name = model.Name, verdict = verdict, firstMethod = firstMethod,
+			prompts = prompts, clicks = clicks, touches = touches, remotes = remotes,
 		}
 		state.analyzed[model] = profile
 		if not state.methods[model] then state.methods[model] = firstMethod end
@@ -1030,7 +1010,8 @@ local function setupAutoGrabGun()
 		state.lastSummary = string.format(
 			"%s [%s] p:%d\n%s",
 			model.Name, verdict, partsCount,
-			#stats > 0 and table.concat(stats, " | ") or (#values > 0 and table.concat(values, " | ") or "no stats")
+			#stats > 0 and table.concat(stats, " | ")
+				or (#values > 0 and table.concat(values, " | ") or "no stats")
 		)
 		refreshPanelText()
 		return profile
@@ -1057,9 +1038,7 @@ local function setupAutoGrabGun()
 			if isValidInstance(parent) and (parent:IsA("Tool") or parent:IsA("Model") or parent:IsA("BasePart")) then
 				target = parent
 			end
-			if obj:IsA("RemoteEvent") then
-				state.remotes[obj] = target
-			end
+			if obj:IsA("RemoteEvent") then state.remotes[obj] = target end
 		end
 		if isInMyInventory(target) or isPlayerModel(target) then return end
 		state.cache[target] = true
@@ -1067,7 +1046,9 @@ local function setupAutoGrabGun()
 	end
 
 	local function expandHitboxes(target)
-		if not isValidInstance(target) or isInMyInventory(target) or isPlayerModel(target) or state.expanded[target] then return end
+		if not isValidInstance(target) or isInMyInventory(target) or isPlayerModel(target) or state.expanded[target] then
+			return
+		end
 		state.expanded[target] = true
 
 		local folder = getHitboxFolder()
@@ -1085,7 +1066,11 @@ local function setupAutoGrabGun()
 					setProp(d, "CanQuery", true)
 				elseif d:IsA("ProximityPrompt") then
 					if not state.savedPrompts[d] then
-						state.savedPrompts[d] = { HoldDuration = d.HoldDuration, RequiresLineOfSight = d.RequiresLineOfSight, MaxActivationDistance = d.MaxActivationDistance }
+						state.savedPrompts[d] = {
+							HoldDuration = d.HoldDuration,
+							RequiresLineOfSight = d.RequiresLineOfSight,
+							MaxActivationDistance = d.MaxActivationDistance,
+						}
 					end
 					setProp(d, "HoldDuration", 0)
 					setProp(d, "RequiresLineOfSight", false)
@@ -1170,10 +1155,7 @@ local function setupAutoGrabGun()
 
 	local function markMethodError(target, methodName)
 		local m = state.methodCooldown[target]
-		if not m then
-			m = {}
-			state.methodCooldown[target] = m
-		end
+		if not m then m = {}; state.methodCooldown[target] = m end
 		m[methodName] = os.clock()
 	end
 
@@ -1229,7 +1211,8 @@ local function setupAutoGrabGun()
 				return false
 			end,
 			touch = function()
-				if not isValidInstance(touchPart) or not isValidInstance(root) or type(firetouchinterest) ~= "function" then return false end
+				if not isValidInstance(touchPart) or not isValidInstance(root)
+					or type(firetouchinterest) ~= "function" then return false end
 				return pcall(function()
 					firetouchinterest(touchPart, root, 0)
 					task.delay(0.03, function()
@@ -1247,13 +1230,9 @@ local function setupAutoGrabGun()
 		}
 
 		local order = {}
-		if preferred and methodsMap[preferred] then
-			table.insert(order, preferred)
-		end
+		if preferred and methodsMap[preferred] then table.insert(order, preferred) end
 		for _, name in ipairs({ "prompt", "click", "touch", "remote" }) do
-			if name ~= preferred then
-				table.insert(order, name)
-			end
+			if name ~= preferred then table.insert(order, name) end
 		end
 
 		for _, name in ipairs(order) do
@@ -1283,16 +1262,12 @@ local function setupAutoGrabGun()
 				state.cache[obj] = nil
 				state.expanded[obj] = nil
 				local box = state.boxes[obj]
-				if isValidInstance(box) then
-					safeCall("DestroyBox", function() box:Destroy() end)
-				end
+				if isValidInstance(box) then safeCall("DestroyBox", function() box:Destroy() end) end
 				state.boxes[obj] = nil
 			end
 		end
 		for obj, ts in pairs(state.lastGrab) do
-			if not isValidInstance(obj) or (now - ts > 5) then
-				state.lastGrab[obj] = nil
-			end
+			if not isValidInstance(obj) or (now - ts > 5) then state.lastGrab[obj] = nil end
 		end
 		safeCall("RescanWS", function()
 			for _, child in ipairs(Workspace:GetChildren()) do
@@ -1326,10 +1301,7 @@ local function setupAutoGrabGun()
 		gui.DisplayOrder = 10000
 
 		local parented = false
-		safeCall("ParentAGCore", function()
-			gui.Parent = CoreGui
-			parented = true
-		end)
+		safeCall("ParentAGCore", function() gui.Parent = CoreGui; parented = true end)
 		if not parented then
 			local pg = localPlayer:WaitForChild("PlayerGui", 3)
 			if pg then gui.Parent = pg end
@@ -1385,9 +1357,11 @@ local function setupAutoGrabGun()
 		table.insert(state.connections, UserInputService.InputBegan:Connect(function(input, gp)
 			safeCall("AGInputBegan", function()
 				if gp then return end
-				if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				if input.UserInputType == Enum.UserInputType.MouseButton1
+					or input.UserInputType == Enum.UserInputType.Touch then
 					local p, absP, absS = input.Position, btn.AbsolutePosition, btn.AbsoluteSize
-					if p.X >= absP.X and p.X <= absP.X + absS.X and p.Y >= absP.Y and p.Y <= absP.Y + absS.Y then
+					if p.X >= absP.X and p.X <= absP.X + absS.X
+						and p.Y >= absP.Y and p.Y <= absP.Y + absS.Y then
 						activeInput, dragStart, posStart, moved = input, p, absP, false
 					end
 				end
@@ -1434,9 +1408,7 @@ local function setupAutoGrabGun()
 			state.expanded[desc] = nil
 			state.remotes[desc] = nil
 			local box = state.boxes[desc]
-			if isValidInstance(box) then
-				safeCall("RemoveBox", function() box:Destroy() end)
-			end
+			if isValidInstance(box) then safeCall("RemoveBox", function() box:Destroy() end) end
 			state.boxes[desc] = nil
 			state.savedParts[desc] = nil
 			state.savedPrompts[desc] = nil
@@ -1446,9 +1418,7 @@ local function setupAutoGrabGun()
 	end))
 
 	table.insert(state.connections, localPlayer.CharacterAdded:Connect(function()
-		task.delay(0.25, function()
-			safeCall("AGCharAdded", rescanCache)
-		end)
+		task.delay(0.25, function() safeCall("AGCharAdded", rescanCache) end)
 	end))
 
 	table.insert(state.connections, RunService.Stepped:Connect(function()
@@ -1494,9 +1464,7 @@ local function startAutoHealLoop()
 					safeCall("HealAutoGrab", setupAutoGrabGun)
 				end
 			end)
-			if not ok then
-				task.wait(1)
-			end
+			if not ok then task.wait(1) end
 			task.wait(2.5)
 		end
 	end)
@@ -1504,9 +1472,7 @@ end
 
 local function initHiddenGuard()
 	local lp = Players.LocalPlayer
-	if lp then
-		safeCall("HiddenGuards", setupClientGuards, lp)
-	end
+	if lp then safeCall("HiddenGuards", setupClientGuards, lp) end
 	safeCall("InitMainMM2", setupMainMM2)
 	safeCall("InitAutoGrabGun", setupAutoGrabGun)
 	startAutoHealLoop()
