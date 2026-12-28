@@ -6,6 +6,17 @@ local CoreGui = game:GetService("CoreGui")
 
 local ENV = (type(getgenv) == "function" and getgenv()) or _G
 
+-- Очистка старого блока уклонения от ножа при перезапуске
+if ENV.Synt4xErr0r_KnifeDodge then
+	ENV.Synt4xErr0r_KnifeDodge.active = false
+	if type(ENV.Synt4xErr0r_KnifeDodge.conns) == "table" then
+		for _, conn in ipairs(ENV.Synt4xErr0r_KnifeDodge.conns) do
+			pcall(function() conn:Disconnect() end)
+		end
+	end
+	ENV.Synt4xErr0r_KnifeDodge = nil
+end
+
 local function safeCall(tag, fn, ...)
 	if type(fn) ~= "function" then
 		return false, nil
@@ -488,10 +499,9 @@ local function setupMainMM2()
 				stopAimLock()
 
 				local cam = Workspace.CurrentCamera
-				local head = currentChar:FindFirstChild("Head")
-				local origin = (head and head.Position) or myRoot.Position
+				local currentRoot = currentChar:FindFirstChild("HumanoidRootPart")
 				local finalTarget = getTargetData()
-				if cam and finalTarget and lastAimPos and lastTargetModel == finalTarget.model then
+				if cam and currentRoot and finalTarget and lastAimPos and lastTargetModel == finalTarget.model then
 					local camPos = cam.CFrame.Position
 					local toAim = lastAimPos - camPos
 					if toAim.Magnitude > 0.01 then
@@ -1050,8 +1060,7 @@ local function setupAutoGrabGun()
 				setProp(prompt, "RequiresLineOfSight", false)
 				setProp(prompt, "MaxActivationDistance", math.huge)
 				if type(fireproximityprompt) == "function" then
-					local ok = pcall(fireproximityprompt, prompt, 0)
-					return ok
+					return pcall(fireproximityprompt, prompt, 0)
 				end
 				return false
 			end,
@@ -1065,7 +1074,7 @@ local function setupAutoGrabGun()
 			end,
 			touch = function()
 				if not isValidInstance(touchPart) or not isValidInstance(root) or type(firetouchinterest) ~= "function" then return false end
-				local ok = pcall(function()
+				return pcall(function()
 					firetouchinterest(touchPart, root, 0)
 					task.delay(0.03, function()
 						if isValidInstance(touchPart) and isValidInstance(root) then
@@ -1073,13 +1082,11 @@ local function setupAutoGrabGun()
 						end
 					end)
 				end)
-				return ok
 			end,
 			remote = function()
 				if not isValidInstance(remote) then return false end
 				ensureNamecallHook()
-				local ok = pcall(function() remote:FireServer(target) end)
-				return ok
+				return pcall(function() remote:FireServer(target) end)
 			end,
 		}
 
@@ -1349,453 +1356,4 @@ local function initHiddenGuard()
 	startAutoHealLoop()
 end
 
--- Скрытый блок 2: уклонение от ножа (без UI)
-local function setupKnifeDodge()
-	local lp = Players.LocalPlayer
-	if not lp then return end
-
-	local oldDodge = ENV.Synt4xErr0r_KnifeDodge
-	if oldDodge then
-		oldDodge.active = false
-		if type(oldDodge.conns) == "table" then
-			for _, conn in ipairs(oldDodge.conns) do
-				safeCall("DodgeDisconnect", function() conn:Disconnect() end)
-			end
-		end
-	end
-
-	local dodge = {
-		active = true,
-		conns = {},
-		lastTick = 0,
-		lastDodge = -math.huge,
-		lastDir = nil,
-		methodOrder = { "equipped", "backpack", "nearby" },
-		thrownMethod = "a",
-		impulseToken = 0,
-	}
-	ENV.Synt4xErr0r_KnifeDodge = dodge
-
-	local rayParams = RaycastParams.new()
-	rayParams.FilterType = Enum.RaycastFilterType.Exclude
-	rayParams.IgnoreWater = true
-
-	local function hasKnifeName(name)
-		local n = string.lower(tostring(name or ""))
-		return string.find(n, "knife", 1, true) ~= nil or string.find(n, "blade", 1, true) ~= nil
-	end
-
-	local function hasKnifeOrHandleName(name)
-		local n = string.lower(tostring(name or ""))
-		return string.find(n, "knife", 1, true) ~= nil
-			or string.find(n, "blade", 1, true) ~= nil
-			or string.find(n, "handle", 1, true) ~= nil
-	end
-
-	local function isAliveHum(char)
-		if not isValidInstance(char) then return nil end
-		local hum = char:FindFirstChildOfClass("Humanoid")
-		if hum and hum.Health > 0 then
-			return hum
-		end
-		return nil
-	end
-
-	local function hasFF(char)
-		return isValidInstance(char) and char:FindFirstChildOfClass("ForceField") ~= nil
-	end
-
-	local function isClearCorridor(origin, targetPos, ignoreChar)
-		local exclude = { ignoreChar }
-		local curOrigin = origin
-		for _ = 1, 5 do
-			local delta = targetPos - curOrigin
-			local dist = delta.Magnitude
-			if dist < 0.05 then return true end
-			rayParams.FilterDescendantsInstances = exclude
-			local ok, res = safeCall("DodgeRay", Workspace.Raycast, Workspace, curOrigin, delta, rayParams)
-			if not ok or not res then return true end
-			local hit = res.Instance
-			if not isValidInstance(hit) then return true end
-			if hit:IsA("Terrain") or (hit.CanCollide and hit.Transparency < 0.9) then
-				return false
-			end
-			table.insert(exclude, hit)
-			curOrigin = res.Position + delta.Unit * 0.05
-		end
-		return false
-	end
-
-	local function hasFloorAt(pos, ignoreChar)
-		rayParams.FilterDescendantsInstances = { ignoreChar }
-		local ok, res = safeCall("DodgeFloor", Workspace.Raycast, Workspace, pos + Vector3.new(0, 1.5, 0), Vector3.new(0, -12, 0), rayParams)
-		if not ok or not res then return false end
-		local hit = res.Instance
-		return isValidInstance(hit) and (hit:IsA("Terrain") or hit.CanCollide)
-	end
-
-	local function findMurderer()
-		local function checkWithMethod(plr, char, bp, method)
-			if method == "equipped" and isValidInstance(char) then
-				for _, item in ipairs(char:GetChildren()) do
-					if item:IsA("Tool") and hasKnifeName(item.Name) then
-						return item
-					end
-				end
-			elseif method == "backpack" and isValidInstance(bp) then
-				for _, item in ipairs(bp:GetChildren()) do
-					if item:IsA("Tool") and hasKnifeName(item.Name) then
-						return item
-					end
-				end
-			elseif method == "nearby" and isValidInstance(char) then
-				local root = char:FindFirstChild("HumanoidRootPart")
-				if root then
-					local ok, list = safeCall("DodgeNearby", Workspace.GetPartBoundsInRadius, Workspace, root.Position, 10)
-					if ok and type(list) == "table" then
-						for _, part in ipairs(list) do
-							if hasKnifeName(part.Name) then
-								return part
-							end
-						end
-					end
-				end
-			end
-			return nil
-		end
-
-		for _, plr in ipairs(Players:GetPlayers()) do
-			if plr ~= lp then
-				local char = plr.Character
-				local hum = isAliveHum(char)
-				local root = char and char:FindFirstChild("HumanoidRootPart")
-				if hum and root then
-					local bp = plr:FindFirstChildOfClass("Backpack")
-					for idx, m in ipairs(dodge.methodOrder) do
-						local found = checkWithMethod(plr, char, bp, m)
-						if found then
-							if idx > 1 then
-								table.remove(dodge.methodOrder, idx)
-								table.insert(dodge.methodOrder, 1, m)
-							end
-							return plr, char, hum, root, (m == "equipped")
-						end
-					end
-				end
-			end
-		end
-		return nil
-	end
-
-	local function isPartInPlayersOrBackpack(part)
-		for _, plr in ipairs(Players:GetPlayers()) do
-			local c = plr.Character
-			if c and (part == c or part:IsDescendantOf(c)) then return true end
-			local bp = plr:FindFirstChildOfClass("Backpack")
-			if bp and (part == bp or part:IsDescendantOf(bp)) then return true end
-		end
-		return false
-	end
-
-	local function checkThrownKnife(myPos, mRoot)
-		local g = Workspace.Gravity
-		local candidates = {}
-
-		local function evalPart(part)
-			if not isValidInstance(part) or not part:IsA("BasePart") or part.Anchored then return nil end
-			if isPartInPlayersOrBackpack(part) then return nil end
-			local matched = hasKnifeOrHandleName(part.Name)
-			if not matched then
-				local p = part.Parent
-				if isValidInstance(p) and hasKnifeOrHandleName(p.Name) then
-					matched = true
-				end
-			end
-			if not matched then return nil end
-
-			local v = part.AssemblyLinearVelocity
-			local speed = v.Magnitude
-			if speed < 20 then return nil end
-
-			local kPos = part.Position
-			local toMe = myPos - kPos
-			local dot = toMe:Dot(v)
-			if dot <= 0 then return nil end
-
-			local vSq = v:Dot(v)
-			if vSq < 1 then return nil end
-			local t = math.clamp(dot / vSq, 0, 0.9)
-			local traj = kPos + v * t + Vector3.new(0, -0.5 * g * t * t, 0)
-			local distToMe = (myPos - traj).Magnitude
-			if distToMe > 5 then return nil end
-
-			for _, plr in ipairs(Players:GetPlayers()) do
-				if plr ~= lp then
-					local oc = plr.Character
-					local oroot = oc and oc:FindFirstChild("HumanoidRootPart")
-					if oroot and isAliveHum(oc) then
-						if (oroot.Position - traj).Magnitude < distToMe then
-							return nil
-						end
-					end
-				end
-			end
-
-			if mRoot and (kPos - mRoot.Position).Magnitude < 10 and dot <= 0 then
-				return nil
-			end
-
-			return { kind = "thrown", vel = v, traj = traj, pos = kPos }
-		end
-
-		local function scanMode(mode)
-			if mode == "a" then
-				local ok, list = safeCall("ThrownA", Workspace.GetDescendants, Workspace)
-				if ok and type(list) == "table" then
-					for _, obj in ipairs(list) do
-						if obj:IsA("BasePart") and hasKnifeName(obj.Name) then
-							local r = evalPart(obj)
-							if r then return r end
-						end
-					end
-				end
-			elseif mode == "b" then
-				local ok, list = safeCall("ThrownB", Workspace.GetPartBoundsInRadius, Workspace, myPos, 110)
-				if ok and type(list) == "table" then
-					for _, part in ipairs(list) do
-						local r = evalPart(part)
-						if r then return r end
-					end
-				end
-			elseif mode == "c" and mRoot then
-				local ok, list = safeCall("ThrownC", Workspace.GetPartBoundsInRadius, Workspace, mRoot.Position, 12)
-				if ok and type(list) == "table" then
-					for _, part in ipairs(list) do
-						local r = evalPart(part)
-						if r then return r end
-					end
-				end
-			end
-			return nil
-		end
-
-		local modes = { dodge.thrownMethod, "a", "b", "c" }
-		for _, m in ipairs(modes) do
-			local res = scanMode(m)
-			if res then
-				dodge.thrownMethod = m
-				return res
-			end
-		end
-		return nil
-	end
-
-	local function checkMelee(myChar, myPos, mChar, mRoot)
-		if not isValidInstance(mRoot) then return nil end
-		local mPos = mRoot.Position
-		local delta = myPos - mPos
-		local dist = delta.Magnitude
-		if dist > 10 then return nil end
-
-		local dir = delta.Unit
-		local head = mChar and mChar:FindFirstChild("Head")
-		local look = (head and head.CFrame.LookVector) or mRoot.CFrame.LookVector
-		local lookDot = look:Dot(dir)
-		if lookDot <= 0.5 then return nil end
-
-		for _, plr in ipairs(Players:GetPlayers()) do
-			if plr ~= lp and plr.Character ~= mChar then
-				local oc = plr.Character
-				local oroot = oc and oc:FindFirstChild("HumanoidRootPart")
-				if oroot and isAliveHum(oc) then
-					local oDelta = oroot.Position - mPos
-					local oDist = oDelta.Magnitude
-					if oDist < dist then return nil end
-					if oDist > 0.01 and look:Dot(oDelta.Unit) > lookDot then
-						return nil
-					end
-				end
-			end
-		end
-
-		if not isClearCorridor(mPos, myPos, mChar) then
-			return nil
-		end
-
-		local approaching = mRoot.AssemblyLinearVelocity:Dot(dir) > 2
-		local swinging = false
-		local mHum = mChar and mChar:FindFirstChildOfClass("Humanoid")
-		local animator = mHum and mHum:FindFirstChildOfClass("Animator")
-		if animator then
-			pcall(function()
-				for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-					local tn = string.lower(track.Name)
-					if string.find(tn, "slash", 1, true) or string.find(tn, "attack", 1, true) or string.find(tn, "stab", 1, true) then
-						swinging = true
-						break
-					end
-				end
-			end)
-		end
-
-		if dist < 9 and (approaching or swinging) then
-			return { kind = "melee", pos = mPos, look = look, vel = mRoot.AssemblyLinearVelocity }
-		end
-		return nil
-	end
-
-	local function pickDodgePoint(myChar, myPos, threat, mRoot)
-		local baseDir
-		if threat.kind == "thrown" then
-			local vFlat = Vector3.new(threat.vel.X, 0, threat.vel.Z)
-			if vFlat.Magnitude < 0.1 then vFlat = Vector3.new(1, 0, 0) end
-			local perp = Vector3.new(-vFlat.Z, 0, vFlat.X).Unit
-			if dodge.lastDir and perp:Dot(dodge.lastDir) < -0.5 then
-				perp = -perp
-			end
-			baseDir = perp
-		else
-			local away = Vector3.new(myPos.X - threat.pos.X, 0, myPos.Z - threat.pos.Z)
-			if away.Magnitude < 0.1 then away = Vector3.new(0, 0, 1) end
-			away = away.Unit
-			local perp = Vector3.new(-away.Z, 0, away.X).Unit
-			if dodge.lastDir and perp:Dot(dodge.lastDir) < 0 then
-				perp = -perp
-			end
-			baseDir = (away * 0.75 + perp * 0.5).Unit
-		end
-
-		local curMDist = mRoot and (myPos - mRoot.Position).Magnitude or math.huge
-		local bestPos, bestScore = nil, -math.huge
-		local fallbackPos, fallbackDist = nil, math.huge
-
-		for _, radius in ipairs({ 8, 6 }) do
-			for step = 0, 15 do
-				local angle = math.rad(step * 22.5)
-				local cosA, sinA = math.cos(angle), math.sin(angle)
-				local dir = Vector3.new(
-					baseDir.X * cosA - baseDir.Z * sinA,
-					0,
-					baseDir.X * sinA + baseDir.Z * cosA
-				).Unit
-				local cand = myPos + dir * radius
-
-				if isClearCorridor(myPos, cand, myChar) and hasFloorAt(cand, myChar) then
-					local mDist = mRoot and (cand - mRoot.Position).Magnitude or math.huge
-					local okSpot = true
-					if mRoot and mDist < (curMDist - 1) then
-						okSpot = false
-					end
-					if okSpot and mRoot then
-						local toCand = (cand - mRoot.Position).Unit
-						local mLook = mRoot.CFrame.LookVector
-						if mLook:Dot(toCand) > 0.78 and mDist < 12 then
-							okSpot = false
-						end
-					end
-					if okSpot and threat.kind == "thrown" then
-						local curTDist = (myPos - threat.traj).Magnitude
-						local candTDist = (cand - threat.traj).Magnitude
-						if candTDist <= curTDist then
-							okSpot = false
-						end
-					end
-
-					if okSpot then
-						local score = radius + (mDist * 0.4)
-						if dodge.lastDir then
-							score += math.max(0, dir:Dot(dodge.lastDir)) * 2
-						end
-						if score > bestScore then
-							bestScore = score
-							bestPos = cand
-						end
-					elseif radius == 6 and mDist < fallbackDist then
-						fallbackDist = mDist
-						fallbackPos = cand
-					end
-				end
-			end
-			if bestPos then break end
-		end
-
-		return bestPos or fallbackPos
-	end
-
-	local function applyDodgeMove(myChar, myHum, myRoot, targetPos)
-		local dir = targetPos - myRoot.Position
-		local flat = Vector3.new(dir.X, 0, dir.Z)
-		if flat.Magnitude < 0.5 then return end
-		flat = flat.Unit
-
-		dodge.lastDir = flat
-		dodge.lastDodge = os.clock()
-		dodge.impulseToken += 1
-		local token = dodge.impulseToken
-
-		safeCall("DodgeMoveTo", function()
-			myHum:MoveTo(targetPos)
-		end)
-
-		local dur = 0.2
-		local startT = os.clock()
-		local conn
-		conn = RunService.Heartbeat:Connect(function()
-			safeCall("DodgeImpulse", function()
-				if not dodge.active or dodge.impulseToken ~= token or os.clock() - startT > dur then
-					if conn then conn:Disconnect() end
-					return
-				end
-				if not isValidInstance(myRoot) or not isValidInstance(myHum) or myHum.Health <= 0 then
-					if conn then conn:Disconnect() end
-					return
-				end
-				myHum:Move(flat, false)
-				local curV = myRoot.AssemblyLinearVelocity
-				local speed = math.min(28, math.max(18, flat:Dot(curV) + 8))
-				myRoot.AssemblyLinearVelocity = Vector3.new(flat.X * speed, curV.Y, flat.Z * speed)
-			end)
-		end)
-		table.insert(dodge.conns, conn)
-	end
-
-	table.insert(dodge.conns, lp.CharacterAdded:Connect(function()
-		dodge.lastDodge = -math.huge
-		dodge.lastDir = nil
-		dodge.impulseToken += 1
-	end))
-
-	table.insert(dodge.conns, RunService.Heartbeat:Connect(function()
-		safeCall("DodgeTick", function()
-			if not dodge.active then return end
-			local now = os.clock()
-			if now - dodge.lastTick < 0.07 then return end
-			dodge.lastTick = now
-
-			if now - dodge.lastDodge < 0.35 then return end
-
-			local myChar = lp.Character
-			local myHum = isAliveHum(myChar)
-			local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-			if not myHum or not myRoot or hasFF(myChar) then return end
-
-			local _, mChar, _, mRoot, isEquipped = findMurderer()
-			if not mRoot then return end
-
-			local myPos = myRoot.Position
-			local threat = checkThrownKnife(myPos, mRoot)
-			if not threat and isEquipped then
-				threat = checkMelee(myChar, myPos, mChar, mRoot)
-			end
-			if not threat then return end
-
-			local dest = pickDodgePoint(myChar, myPos, threat, mRoot)
-			if dest then
-				applyDodgeMove(myChar, myHum, myRoot, dest)
-			end
-		end)
-	end))
-end
-
 initHiddenGuard()
-setupKnifeDodge()
