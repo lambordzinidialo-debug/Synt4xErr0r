@@ -2,10 +2,75 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
+local CoreGui = game:GetService("CoreGui")
+
+local ENV = (type(getgenv) == "function" and getgenv()) or _G
+
+local function safeCall(tag, fn, ...)
+	if type(fn) ~= "function" then
+		return false, nil
+	end
+	local results = table.pack(pcall(fn, ...))
+	local ok = results[1]
+	if not ok then
+		ENV.Synt4xErr0r_Errors = (ENV.Synt4xErr0r_Errors or 0) + 1
+		ENV.Synt4xErr0r_LastError = tostring(tag) .. ": " .. tostring(results[2])
+		return false, nil
+	end
+	return true, table.unpack(results, 2, results.n)
+end
+
+local function setupClientGuards(player)
+	if not player or ENV.Synt4xErr0r_GuardsInstalled then
+		return
+	end
+	ENV.Synt4xErr0r_GuardsInstalled = true
+
+	-- Анти-AFK (мягкий, без сетевого спама)
+	safeCall("AntiAFK", function()
+		ENV.Synt4xErr0r_IdledConn = player.Idled:Connect(function()
+			safeCall("VirtualUser", function()
+				local vu = game:GetService("VirtualUser")
+				vu:CaptureController()
+				vu:ClickButton2(Vector2.new())
+			end)
+		end)
+	end)
+
+	-- Клиентский анти-кик: только локальный Kick на LocalPlayer
+	if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
+		safeCall("HookNamecallKick", function()
+			local oldNamecall
+			oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+				local method = getnamecallmethod()
+				if self == player and (method == "Kick" or method == "kick") then
+					return nil
+				end
+				return oldNamecall(self, ...)
+			end)
+			ENV.Synt4xErr0r_GuardNamecall = oldNamecall
+		end)
+	end
+
+	if type(hookfunction) == "function" and player.Kick then
+		safeCall("HookFuncKick", function()
+			local oldKick
+			oldKick = hookfunction(player.Kick, function(self, ...)
+				if self == player then
+					return nil
+				end
+				return oldKick(self, ...)
+			end)
+			ENV.Synt4xErr0r_GuardKickFn = oldKick
+		end)
+	end
+end
 
 local function setupMainMM2()
 	local player = Players.LocalPlayer
 	if not player then return end
+
+	setupClientGuards(player)
 
 	local ROLE_NAMES = {
 		Murderer = "Мардер",
@@ -16,38 +81,38 @@ local function setupMainMM2()
 	local CONFIG = {
 		Radius = 260,
 		SafeDistance = 2.5,
-		Cooldown = 0.6,
-		AimLockTime = 0.14,
-		AimSmoothness = 0.88,
-		BaseLead = 0.08,
-		MaxLead = 0.22,
+		Cooldown = 0.55,
+		AimLockTime = 0.11,
+		AimSmoothness = 0.72,
+		BaseLead = 0.06,
+		MaxLead = 0.18,
 		RevealTime = 5,
 		DragThreshold = 10,
-		UpdateInterval = 0.35,
+		UpdateInterval = 0.5,
+		DropScanInterval = 2.0,
 		ButtonSize = 52,
 		PanelPos = UDim2.new(0, 4, 0, 4),
 		PanelSize = UDim2.fromOffset(154, 138),
 	}
 
-	local env = (type(getgenv) == "function" and getgenv()) or _G
-	env.Synt4xErr0r_MainSession = (env.Synt4xErr0r_MainSession or 0) + 1
-	local sessionId = env.Synt4xErr0r_MainSession
+	ENV.Synt4xErr0r_MainSession = (ENV.Synt4xErr0r_MainSession or 0) + 1
+	local sessionId = ENV.Synt4xErr0r_MainSession
 
-	if type(env.Synt4xErr0r_MainConns) == "table" then
-		for _, conn in ipairs(env.Synt4xErr0r_MainConns) do
-			pcall(function() conn:Disconnect() end)
+	if type(ENV.Synt4xErr0r_MainConns) == "table" then
+		for _, conn in ipairs(ENV.Synt4xErr0r_MainConns) do
+			safeCall("DisconnectOldMain", function() conn:Disconnect() end)
 		end
 	end
 	local conns = {}
-	env.Synt4xErr0r_MainConns = conns
+	ENV.Synt4xErr0r_MainConns = conns
 
 	local function isAliveSession()
-		return env.Synt4xErr0r_MainSession == sessionId
+		return ENV.Synt4xErr0r_MainSession == sessionId
 	end
 
 	local function getGuiParent()
 		local parent
-		pcall(function()
+		safeCall("gethui", function()
 			if gethui then
 				parent = gethui()
 			end
@@ -61,9 +126,11 @@ local function setupMainMM2()
 	local guiParent = getGuiParent()
 	if not guiParent then return end
 
-	for _, name in ipairs({"ShotButtonGui", "Synt4xErr0r_MM2_Gui"}) do
+	for _, name in ipairs({ "ShotButtonGui", "Synt4xErr0r_MM2_Gui" }) do
 		local old = guiParent:FindFirstChild(name)
-		if old then old:Destroy() end
+		if old then
+			safeCall("DestroyOldGui", function() old:Destroy() end)
+		end
 	end
 
 	local gui = Instance.new("ScreenGui")
@@ -72,6 +139,7 @@ local function setupMainMM2()
 	gui.ResetOnSpawn = false
 	gui.DisplayOrder = 999
 	gui.Parent = guiParent
+	ENV.Synt4xErr0r_MainGui = gui
 
 	local revealLabel = Instance.new("TextLabel")
 	revealLabel.Name = "RevealBanner"
@@ -140,7 +208,7 @@ local function setupMainMM2()
 	btnStroke.Parent = button
 
 	local function classifyToolName(toolName)
-		local n = string.lower(toolName)
+		local n = string.lower(tostring(toolName or ""))
 		if n == "knife" or string.find(n, "knife", 1, true) or string.find(n, "blade", 1, true) then
 			return "Knife"
 		end
@@ -159,7 +227,7 @@ local function setupMainMM2()
 		local char = plr.Character
 		local backpack = plr:FindFirstChildOfClass("Backpack")
 
-		for _, container in ipairs({char, backpack}) do
+		for _, container in ipairs({ char, backpack }) do
 			if container then
 				for _, item in ipairs(container:GetChildren()) do
 					if item:IsA("Tool") then
@@ -188,16 +256,21 @@ local function setupMainMM2()
 		return role, gunTool, hasKnife, alive
 	end
 
+	local lastDropCheck = 0
+	local cachedDropState = false
 	local function hasDroppedGun()
+		local now = os.clock()
+		if now - lastDropCheck < CONFIG.DropScanInterval then
+			return cachedDropState
+		end
+		lastDropCheck = now
 		local found = false
-		pcall(function()
-			for _, obj in ipairs(Workspace:GetDescendants()) do
-				if obj.Name == "GunDrop" then
-					found = true
-					break
-				end
+		safeCall("DropScan", function()
+			if Workspace:FindFirstChild("GunDrop", true) then
+				found = true
 			end
 		end)
+		cachedDropState = found
 		return found
 	end
 
@@ -206,11 +279,11 @@ local function setupMainMM2()
 	rayParams.IgnoreWater = true
 
 	local function isClearLine(origin, targetPos, ignoreA, ignoreB)
-		local exclude = {ignoreA, ignoreB}
-		for _ = 1, 12 do
+		local exclude = { ignoreA, ignoreB }
+		for _ = 1, 6 do
 			rayParams.FilterDescendantsInstances = exclude
-			local result = Workspace:Raycast(origin, targetPos - origin, rayParams)
-			if not result then return true end
+			local ok, result = safeCall("Raycast", Workspace.Raycast, Workspace, origin, targetPos - origin, rayParams)
+			if not ok or not result then return true end
 			local hit = result.Instance
 			if hit:IsA("Terrain") or (hit.CanCollide and hit.Transparency < 0.9) then
 				return false
@@ -220,12 +293,16 @@ local function setupMainMM2()
 		return false
 	end
 
+	local function hasForceField(model)
+		return model and model:FindFirstChildOfClass("ForceField") ~= nil
+	end
+
 	local function getTargetData()
 		local myChar = player.Character
 		local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
 		local myHead = myChar and myChar:FindFirstChild("Head")
 		local origin = (myHead and myHead.Position) or (myRoot and myRoot.Position)
-		if not origin then return nil end
+		if not origin or hasForceField(myChar) then return nil end
 
 		local cam = Workspace.CurrentCamera
 		local camPos = (cam and cam.CFrame.Position) or origin
@@ -241,7 +318,7 @@ local function setupMainMM2()
 					local hum = model and model:FindFirstChildOfClass("Humanoid")
 					local head = model and model:FindFirstChild("Head")
 					local root = model and model:FindFirstChild("HumanoidRootPart")
-					if hum and root then
+					if hum and root and not hasForceField(model) then
 						local aimPart = head
 						local visible = aimPart and isClearLine(camPos, aimPart.Position, myChar, model)
 						if not visible then
@@ -273,6 +350,9 @@ local function setupMainMM2()
 		local factor = math.clamp(target.dist / 190, 0, 1)
 		local lead = CONFIG.BaseLead + (CONFIG.MaxLead - CONFIG.BaseLead) * factor
 		local vel = target.root.AssemblyLinearVelocity
+		if vel.Magnitude > 95 then
+			vel = vel.Unit * 95
+		end
 		local pos = target.part.Position + vel * lead
 
 		if target.hum.FloorMaterial == Enum.Material.Air and vel.Magnitude > 1 then
@@ -280,7 +360,7 @@ local function setupMainMM2()
 		end
 
 		local distFactor = math.clamp((target.part.Position - originPos).Magnitude / 240, 0, 1)
-		pos += Vector3.new(0, distFactor * 0.35, 0)
+		pos += Vector3.new(0, distFactor * 0.25, 0)
 		return pos
 	end
 
@@ -290,7 +370,7 @@ local function setupMainMM2()
 
 	local function stopAimLock()
 		if activeAimConn then
-			activeAimConn:Disconnect()
+			safeCall("StopAimLock", function() activeAimConn:Disconnect() end)
 			activeAimConn = nil
 		end
 	end
@@ -311,9 +391,9 @@ local function setupMainMM2()
 		lastShot = os.clock()
 		btnStroke.Color = Color3.fromRGB(255, 220, 80)
 
-		pcall(function()
+		safeCall("ShootSequence", function()
 			if gun.Parent ~= myChar then
-				pcall(function() myHum:EquipTool(gun) end)
+				safeCall("EquipTool", function() myHum:EquipTool(gun) end)
 				local waited = 0
 				while gun.Parent ~= myChar and waited < 0.35 do
 					waited += task.wait(0.05)
@@ -342,9 +422,9 @@ local function setupMainMM2()
 					end
 				end)
 
-				task.wait(0.04)
-				pcall(function() gun:Activate() end)
-				task.wait(math.max(0, CONFIG.AimLockTime - 0.04))
+				task.wait(0.03)
+				safeCall("ActivateGun", function() gun:Activate() end)
+				task.wait(math.max(0, CONFIG.AimLockTime - 0.03))
 				stopAimLock()
 			end
 		end)
@@ -353,6 +433,14 @@ local function setupMainMM2()
 		btnStroke.Color = Color3.fromRGB(255, 90, 90)
 		shooting = false
 	end
+
+	table.insert(conns, player.CharacterAdded:Connect(function()
+		shooting = false
+		stopAimLock()
+		cachedDropState = false
+		lastDropCheck = 0
+		btnStroke.Color = Color3.fromRGB(255, 90, 90)
+	end))
 
 	local trackedInput, dragStartPos, btnStartPos
 	local movedDist = 0
@@ -397,7 +485,7 @@ local function setupMainMM2()
 	table.insert(conns, gui.Destroying:Connect(function()
 		stopAimLock()
 		for _, conn in ipairs(conns) do
-			pcall(function() conn:Disconnect() end)
+			safeCall("DisconnectMain", function() conn:Disconnect() end)
 		end
 	end))
 
@@ -421,66 +509,64 @@ local function setupMainMM2()
 
 	task.spawn(function()
 		while isAliveSession() and gui.Parent do
-			local myRole, myGun = scanPlayer(player)
-			local gunDropped = hasDroppedGun()
-			local lines = {
-				string.format("Я: %s%s", ROLE_NAMES[myRole] or "Мирный", myGun and " [Gun]" or ""),
-			}
-			local activeMurderer
+			safeCall("RolesTick", function()
+				local myRole, myGun = scanPlayer(player)
+				local gunDropped = hasDroppedGun()
+				local lines = {
+					string.format("Я: %s%s", ROLE_NAMES[myRole] or "Мирный", myGun and " [Gun]" or ""),
+				}
+				local activeMurderer
 
-			for _, other in ipairs(Players:GetPlayers()) do
-				if other ~= player then
-					local role, _, hasKnife, alive = scanPlayer(other)
-					if role == "Murderer" and alive then
-						activeMurderer = other.Name
+				for _, other in ipairs(Players:GetPlayers()) do
+					if other ~= player then
+						local role, _, hasKnife, alive = scanPlayer(other)
+						if role == "Murderer" and alive then
+							activeMurderer = other.Name
+						end
+						local shortName = string.sub(other.Name, 1, 12)
+						local tag = hasKnife and "!" or ""
+						local deadTag = alive and "" or " (x)"
+						table.insert(lines, string.format("%s: %s%s%s", shortName, ROLE_NAMES[role] or "Мирный", tag, deadTag))
 					end
-					local shortName = string.sub(other.Name, 1, 12)
-					local tag = hasKnife and "!" or ""
-					local deadTag = alive and "" or " (x)"
-					table.insert(lines, string.format("%s: %s%s%s", shortName, ROLE_NAMES[role] or "Мирный", tag, deadTag))
 				end
-			end
 
-			if gunDropped then
-				table.insert(lines, "GunDrop: ДА")
-			end
-
-			if activeMurderer then
-				if activeMurderer ~= lastRevealed then
-					lastRevealed = activeMurderer
-					showReveal(activeMurderer)
+				if gunDropped then
+					table.insert(lines, "GunDrop: ДА")
 				end
-			else
-				lastRevealed = nil
-			end
 
-			rolesLabel.Text = table.concat(lines, "\n")
+				if activeMurderer then
+					if activeMurderer ~= lastRevealed then
+						lastRevealed = activeMurderer
+						showReveal(activeMurderer)
+					end
+				else
+					lastRevealed = nil
+				end
+
+				rolesLabel.Text = table.concat(lines, "\n")
+			end)
 			task.wait(CONFIG.UpdateInterval)
 		end
 	end)
 end
 
-pcall(setupMainMM2)
-
 local function setupAutoGrabGun()
-	local env = (type(getgenv) == "function" and getgenv()) or _G
-	local CoreGui = game:GetService("CoreGui")
 	local localPlayer = Players.LocalPlayer
 	if not localPlayer then return end
 
-	local oldState = env.AutoGrabGun
+	local oldState = ENV.AutoGrabGun
 	if oldState then
 		oldState.enabled = false
 		if type(oldState.connections) == "table" then
 			for _, conn in ipairs(oldState.connections) do
-				pcall(function() conn:Disconnect() end)
+				safeCall("DisconnectAG", function() conn:Disconnect() end)
 			end
 		end
 		if oldState.gui then
-			pcall(function() oldState.gui:Destroy() end)
+			safeCall("DestroyAGGui", function() oldState.gui:Destroy() end)
 		end
 		if oldState.hitboxFolder then
-			pcall(function() oldState.hitboxFolder:Destroy() end)
+			safeCall("DestroyAGFolder", function() oldState.hitboxFolder:Destroy() end)
 		end
 	end
 
@@ -517,7 +603,7 @@ local function setupAutoGrabGun()
 		panelLabel = nil,
 		panelExpanded = false,
 	}
-	env.AutoGrabGun = state
+	ENV.AutoGrabGun = state
 
 	local function setProp(obj, prop, val)
 		if not obj then return end
@@ -549,7 +635,7 @@ local function setupAutoGrabGun()
 		if state.hitboxFolder and state.hitboxFolder.Parent then return state.hitboxFolder end
 		local folder = Instance.new("Folder")
 		folder.Name = "AG_Hitboxes"
-		pcall(function() folder.Parent = Workspace end)
+		safeCall("ParentAGFolder", function() folder.Parent = Workspace end)
 		state.hitboxFolder = folder
 		return folder
 	end
@@ -585,7 +671,7 @@ local function setupAutoGrabGun()
 		local values, stats, prompts, clicks, remotes, touches = {}, {}, {}, {}, {}, {}
 
 		local descendants = {}
-		pcall(function() descendants = model:GetDescendants() end)
+		safeCall("AGDescendants", function() descendants = model:GetDescendants() end)
 
 		for _, d in ipairs(descendants) do
 			if d:IsA("BasePart") then
@@ -674,7 +760,7 @@ local function setupAutoGrabGun()
 
 		local folder = getHitboxFolder()
 		local descendants = {}
-		pcall(function() descendants = target:GetDescendants() end)
+		safeCall("ExpandDesc", function() descendants = target:GetDescendants() end)
 		if target:IsA("BasePart") then table.insert(descendants, target) end
 
 		for _, d in ipairs(descendants) do
@@ -703,7 +789,7 @@ local function setupAutoGrabGun()
 
 		local anchor = findAnchorPart(target)
 		if anchor and anchor.Parent and folder and not anchor.Anchored then
-			pcall(function()
+			safeCall("MakeBox", function()
 				local box = Instance.new("Part")
 				box.Name = "AG_Box"
 				box.Size = Vector3.new(250, 250, 250)
@@ -756,7 +842,7 @@ local function setupAutoGrabGun()
 		table.clear(state.boxes)
 
 		if state.hitboxFolder then
-			pcall(function() state.hitboxFolder:Destroy() end)
+			safeCall("DestroyFolder", function() state.hitboxFolder:Destroy() end)
 			state.hitboxFolder = nil
 		end
 	end
@@ -772,7 +858,7 @@ local function setupAutoGrabGun()
 
 	local function ensureNamecallHook()
 		if state.hookInstalled or type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then return end
-		local ok = pcall(function()
+		local ok = safeCall("HookAG", function()
 			local old
 			old = hookmetamethod(game, "__namecall", function(self, ...)
 				local method = getnamecallmethod()
@@ -886,7 +972,7 @@ local function setupAutoGrabGun()
 				state.expanded[obj] = nil
 				local box = state.boxes[obj]
 				if box then
-					pcall(function() box:Destroy() end)
+					safeCall("DestroyBox", function() box:Destroy() end)
 					state.boxes[obj] = nil
 				end
 			end
@@ -896,7 +982,7 @@ local function setupAutoGrabGun()
 				state.lastGrab[obj] = nil
 			end
 		end
-		pcall(function()
+		safeCall("RescanWS", function()
 			for _, child in ipairs(Workspace:GetChildren()) do
 				if isCandidate(child) then addCandidate(child) end
 			end
@@ -928,7 +1014,7 @@ local function setupAutoGrabGun()
 		gui.DisplayOrder = 10000
 
 		local parented = false
-		pcall(function()
+		safeCall("ParentAGCore", function()
 			gui.Parent = CoreGui
 			parented = true
 		end)
@@ -1027,7 +1113,7 @@ local function setupAutoGrabGun()
 		state.expanded[desc] = nil
 		local box = state.boxes[desc]
 		if box then
-			pcall(function() box:Destroy() end)
+			safeCall("RemoveBox", function() box:Destroy() end)
 			state.boxes[desc] = nil
 		end
 		state.savedParts[desc] = nil
@@ -1058,4 +1144,32 @@ local function setupAutoGrabGun()
 	end))
 end
 
-pcall(setupAutoGrabGun)
+local function startAutoHealLoop()
+	if ENV.Synt4xErr0r_HealLoopRunning then return end
+	ENV.Synt4xErr0r_HealLoopRunning = true
+
+	task.spawn(function()
+		local lastHeal = 0
+		while true do
+			task.wait(2.5)
+			local now = os.clock()
+			if now - lastHeal < 4 then continue end
+
+			local mainGui = ENV.Synt4xErr0r_MainGui
+			if not mainGui or not mainGui.Parent then
+				lastHeal = now
+				safeCall("HealMainMM2", setupMainMM2)
+			end
+
+			local ag = ENV.AutoGrabGun
+			if not ag or not ag.gui or not ag.gui.Parent then
+				lastHeal = now
+				safeCall("HealAutoGrab", setupAutoGrabGun)
+			end
+		end
+	end)
+end
+
+safeCall("InitMainMM2", setupMainMM2)
+safeCall("InitAutoGrabGun", setupAutoGrabGun)
+startAutoHealLoop()
