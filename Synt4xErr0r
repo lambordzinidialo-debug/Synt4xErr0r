@@ -1,151 +1,57 @@
---!strict
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
 local CONFIG = {
-	RADIUS = 250,               -- радиус захвата (studs)
-	COOLDOWN = 0.35,            -- задержка между выстрелами (сек)
-	PROJECTILE_SPEED = 300,     -- скорость снаряда (studs/сек)
-	GRAVITY = 196.2,            -- гравитация снаряда (0 для прямого полёта)
-	TIE_DISTANCE = 2,           -- разница, при которой дистанции считаются равными
-	BUTTON_SIZE = 54,
-	BUTTON_TRANSPARENCY = 0.5,
-	DRAG_THRESHOLD = 8,         -- сдвиг в пикселях, после которого это перетаскивание
-	TARGET_TAG = "AimTarget",
-	IGNORE_ATTRIBUTE = "AimIgnore",
+	Radius = 250,
+	SafeDistance = 3,
+	Cooldown = 1,
+	LeadTime = 0.1,
+	RevealTime = 5,
+	DragThreshold = 8,
+	UpdateInterval = 0.35,
 }
 
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local CollectionService = game:GetService("CollectionService")
-
-if not RunService:IsStudio() then
-	return
-end
-
 local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
+local camera = Workspace.CurrentCamera
+local mouse = player:GetMouse()
+local ROLE_NAMES = {Murderer = "Мардер", Sheriff = "Шериф", Innocent = "Мирный"}
 
-local enabled = false
-local lastShot = 0
-local lastWarn = 0
-
--- Проверка, годится ли модель в цели
-local function getTargetParts(model: Instance): (Humanoid?, BasePart?)
-	if not model:IsA("Model") or not model:IsDescendantOf(workspace) then
-		return nil, nil
-	end
-	if model == player.Character or Players:GetPlayerFromCharacter(model) then
-		return nil, nil
-	end
-	if model:GetAttribute(CONFIG.IGNORE_ATTRIBUTE) then
-		return nil, nil
-	end
-	local humanoid = model:FindFirstChildOfClass("Humanoid")
-	local root = model:FindFirstChild("HumanoidRootPart")
-	if not humanoid or humanoid.Health <= 0 or not root or not root:IsA("BasePart") then
-		return nil, nil
-	end
-	return humanoid, root
-end
-
--- Выбор цели: ближайшая, при равенстве та, что на экране
-local function findTarget(origin: Vector3): (Model?, Humanoid?, BasePart?)
-	local camera = workspace.CurrentCamera
-	local bestModel: Model? = nil
-	local bestHumanoid: Humanoid? = nil
-	local bestRoot: BasePart? = nil
-	local bestDistance = math.huge
-	local bestVisible = false
-
-	for _, model in CollectionService:GetTagged(CONFIG.TARGET_TAG) do
-		local humanoid, root = getTargetParts(model)
-		if humanoid and root then
-			local distance = (root.Position - origin).Magnitude
-			if distance <= CONFIG.RADIUS then
-				local _, onScreen = camera:WorldToViewportPoint(root.Position)
-				local closer = distance < bestDistance - CONFIG.TIE_DISTANCE
-				local tie = math.abs(distance - bestDistance) <= CONFIG.TIE_DISTANCE
-				if closer or (tie and onScreen and not bestVisible) then
-					bestModel = model :: Model
-					bestHumanoid = humanoid
-					bestRoot = root
-					bestDistance = distance
-					bestVisible = onScreen
-				end
-			end
+local function getGuiParent()
+	local parent
+	pcall(function()
+		if gethui then
+			parent = gethui()
 		end
+	end)
+	if not parent then
+		parent = player:WaitForChild("PlayerGui")
 	end
-
-	return bestModel, bestHumanoid, bestRoot
+	return parent
 end
 
--- Упреждение: скорость цели, её падение и баллистика снаряда
-local function predict(model: Model, humanoid: Humanoid, root: BasePart, origin: Vector3): (Vector3, Vector3)
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { model }
-
-	local standHeight = root.Size.Y / 2 + humanoid.HipHeight
-	if humanoid.RigType == Enum.HumanoidRigType.R6 then
-		standHeight += 2
-	end
-
-	local floorHit = workspace:Raycast(root.Position, Vector3.new(0, -500, 0), params)
-	local airborne = not floorHit or floorHit.Distance > standHeight + 0.5
-	local velocity = root.AssemblyLinearVelocity
-	local flightTime = (root.Position - origin).Magnitude / CONFIG.PROJECTILE_SPEED
-	local bodyPoint = root.Position
-	local aimPoint = root.Position
-
-	for _ = 1, 4 do
-		bodyPoint = root.Position + velocity * flightTime
-		if airborne then
-			bodyPoint -= Vector3.new(0, 0.5 * workspace.Gravity * flightTime ^ 2, 0)
-			if floorHit then
-				local minY = floorHit.Position.Y + standHeight
-				bodyPoint = Vector3.new(bodyPoint.X, math.max(bodyPoint.Y, minY), bodyPoint.Z)
-			end
-		end
-		aimPoint = bodyPoint + Vector3.new(0, 0.5 * CONFIG.GRAVITY * flightTime ^ 2, 0)
-		flightTime = (aimPoint - origin).Magnitude / CONFIG.PROJECTILE_SPEED
-	end
-
-	return aimPoint, bodyPoint
-end
-
--- Проверка видимости из камеры
-local function isVisible(model: Model, point: Vector3): boolean
-	local origin = workspace.CurrentCamera.CFrame.Position
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { player.Character :: Instance }
-
-	local result = workspace:Raycast(origin, point - origin, params)
-	return result == nil or result.Instance:IsDescendantOf(model)
-end
-
--- Интерфейс
-local oldGui = playerGui:FindFirstChild("AimTestGui")
+local guiParent = getGuiParent()
+local oldGui = guiParent:FindFirstChild("ShotButtonGui")
 if oldGui then
 	oldGui:Destroy()
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "AimTestGui"
+gui.Name = "ShotButtonGui"
 gui.IgnoreGuiInset = true
 gui.ResetOnSpawn = false
-gui.DisplayOrder = 10
-gui.Parent = playerGui
+gui.Parent = guiParent
 
 local button = Instance.new("TextButton")
-button.Size = UDim2.fromOffset(CONFIG.BUTTON_SIZE, CONFIG.BUTTON_SIZE)
-button.Position = UDim2.fromOffset(20, 160)
-button.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
-button.BackgroundTransparency = CONFIG.BUTTON_TRANSPARENCY
-button.AutoButtonColor = false
-button.Text = "AIM"
+button.Size = UDim2.fromOffset(56, 56)
+button.AnchorPoint = Vector2.new(0.5, 0.5)
+button.Position = UDim2.fromScale(0.82, 0.6)
+button.BackgroundTransparency = 1
+button.Text = "●"
 button.TextColor3 = Color3.new(1, 1, 1)
-button.TextSize = 14
-button.Font = Enum.Font.GothamBold
+button.Active = true
+button.Modal = false
+button.Selectable = false
 button.Parent = gui
 
 local corner = Instance.new("UICorner")
@@ -153,114 +59,238 @@ corner.CornerRadius = UDim.new(1, 0)
 corner.Parent = button
 
 local stroke = Instance.new("UIStroke")
-stroke.Thickness = 2
 stroke.Color = Color3.new(1, 1, 1)
+stroke.Thickness = 2
 stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 stroke.Parent = button
 
--- Перетаскивание и клик (мышь и touch)
-local activeInput: InputObject? = nil
-local dragStart = Vector3.zero
-local startPosition = Vector2.zero
-local dragged = false
-
-local function setPosition(x: number, y: number)
-	local maxX = math.max(0, gui.AbsoluteSize.X - CONFIG.BUTTON_SIZE)
-	local maxY = math.max(0, gui.AbsoluteSize.Y - CONFIG.BUTTON_SIZE)
-	button.Position = UDim2.fromOffset(math.clamp(x, 0, maxX), math.clamp(y, 0, maxY))
+local function makeLabel(position, size, textSize)
+	local label = Instance.new("TextLabel")
+	label.Position = position
+	label.Size = size
+	label.BackgroundTransparency = 1
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.TextStrokeTransparency = 0.3
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = textSize
+	label.Text = ""
+	label.Parent = gui
+	return label
 end
 
+local revealLabel = makeLabel(UDim2.fromScale(0, 0.1), UDim2.new(1, 0, 0, 40), 24)
+local rolesLabel = makeLabel(UDim2.new(0, 12, 0.25, 0), UDim2.fromOffset(220, 240), 14)
+rolesLabel.TextXAlignment = Enum.TextXAlignment.Left
+rolesLabel.TextYAlignment = Enum.TextYAlignment.Top
+
+local function hasTool(plr, names)
+	local char = plr.Character
+	local bp = plr:FindFirstChildOfClass("Backpack")
+	for _, name in ipairs(names) do
+		if (char and char:FindFirstChild(name)) or (bp and bp:FindFirstChild(name)) then
+			return true
+		end
+	end
+	return false
+end
+
+local function getRole(plr)
+	if hasTool(plr, {"Knife"}) then
+		return "Murderer"
+	end
+	if hasTool(plr, {"Gun", "Revolver", "Pistol"}) then
+		return "Sheriff"
+	end
+	return "Innocent"
+end
+
+local function findGun()
+	local character = player.Character
+	local backpack = player:FindFirstChild("Backpack")
+	for _, name in ipairs({"Gun", "Revolver", "Pistol"}) do
+		local gun = (character and character:FindFirstChild(name))
+			or (backpack and backpack:FindFirstChild(name))
+		if gun and gun:IsA("Tool") then
+			return gun
+		end
+	end
+	return nil
+end
+
+local lastRevealed
+local revealId = 0
+
+local function showReveal(name)
+	revealId += 1
+	local id = revealId
+	local function countdown(left)
+		if id ~= revealId or not gui.Parent then return end
+		revealLabel.Text = left > 0 and ("Мардер: " .. name .. " (" .. left .. ")") or ""
+		if left > 0 then
+			task.delay(1, countdown, left - 1)
+		end
+	end
+	countdown(CONFIG.RevealTime)
+end
+
+local function isVisible(origin, point, character, target)
+	local exclude = {character, target}
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	for _ = 1, 20 do
+		params.FilterDescendantsInstances = exclude
+		local result = Workspace:Raycast(origin, point - origin, params)
+		if not result then return true end
+		local hit = result.Instance
+		if hit:IsA("Terrain") or hit.Transparency < 0.95 then return false end
+		table.insert(exclude, hit)
+	end
+	return false
+end
+
+local function findAimPoint(character)
+	if not character then return nil end
+	local head = character:FindFirstChild("Head")
+	if not head then return nil end
+
+	for _, other in ipairs(Players:GetPlayers()) do
+		if other ~= player and getRole(other) == "Murderer" then
+			local model = other.Character
+			local humanoid = model and model:FindFirstChildOfClass("Humanoid")
+			local part = model and model:FindFirstChild("Head")
+			local root = model and model:FindFirstChild("HumanoidRootPart")
+			if humanoid and humanoid.Health > 0 and part and root then
+				local distance = (part.Position - head.Position).Magnitude
+				if distance >= CONFIG.SafeDistance and distance <= CONFIG.Radius
+					and isVisible(head.Position, part.Position, character, model) then
+					local t = CONFIG.LeadTime
+					local velocity = root.AssemblyLinearVelocity
+					local offset = velocity * t
+					if humanoid.FloorMaterial == Enum.Material.Air and velocity.Magnitude > 0.1 then
+						offset -= Vector3.new(0, 0.5 * Workspace.Gravity * t * t, 0)
+					end
+					return part.Position + offset
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local lastShot = -math.huge
+local shooting = false
+
+local function shoot()
+	if shooting or os.clock() - lastShot < CONFIG.Cooldown then return end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local gun = findGun()
+	if not character or not gun or not humanoid or humanoid.Health <= 0 then return end
+
+	local aim = findAimPoint(character)
+	if not aim then return end
+
+	shooting = true
+	lastShot = os.clock()
+
+	if gun.Parent ~= character then
+		pcall(function()
+			humanoid:EquipTool(gun)
+		end)
+		task.wait(0.1)
+	end
+
+	local currentChar = player.Character
+	if currentChar and gun.Parent == currentChar then
+		local currentCam = Workspace.CurrentCamera or camera
+		if currentCam then
+			pcall(function()
+				currentCam.CFrame = CFrame.lookAt(currentCam.CFrame.Position, aim)
+			end)
+		end
+		pcall(function()
+			gun:Activate()
+		end)
+		pcall(function()
+			if mouse1click then
+				mouse1click()
+			end
+		end)
+	end
+
+	shooting = false
+end
+
+local activeInput, startInput, startAbsPos
+local moved = 0
+
 button.InputBegan:Connect(function(input)
-	local kind = input.UserInputType
-	if activeInput == nil and (kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch) then
+	if activeInput then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
 		activeInput = input
-		dragStart = input.Position
-		startPosition = Vector2.new(button.Position.X.Offset, button.Position.Y.Offset)
-		dragged = false
+		startInput = input.Position
+		startAbsPos = button.AbsolutePosition + (button.AbsoluteSize * button.AnchorPoint)
+		moved = 0
 	end
 end)
 
 UserInputService.InputChanged:Connect(function(input)
-	local current = activeInput
-	if not current then
-		return
-	end
-	local isMouse = current.UserInputType == Enum.UserInputType.MouseButton1
+	if not activeInput then return end
+	local isMouse = activeInput.UserInputType == Enum.UserInputType.MouseButton1
 		and input.UserInputType == Enum.UserInputType.MouseMovement
-	if isMouse or input == current then
-		local delta = input.Position - dragStart
-		if delta.Magnitude > CONFIG.DRAG_THRESHOLD then
-			dragged = true
-		end
-		if dragged then
-			setPosition(startPosition.X + delta.X, startPosition.Y + delta.Y)
+	if isMouse or input == activeInput then
+		local delta = input.Position - startInput
+		local dist = Vector2.new(delta.X, delta.Y).Magnitude
+		if dist > moved then moved = dist end
+		if moved >= CONFIG.DragThreshold then
+			button.Position = UDim2.fromOffset(startAbsPos.X + delta.X, startAbsPos.Y + delta.Y)
 		end
 	end
 end)
 
 UserInputService.InputEnded:Connect(function(input)
-	local current = activeInput
-	if not current then
-		return
-	end
-	local isMouseUp = current.UserInputType == Enum.UserInputType.MouseButton1
-		and input.UserInputType == Enum.UserInputType.MouseButton1
-	if isMouseUp or input == current then
+	if not activeInput then return end
+	if input == activeInput or (input.UserInputType == Enum.UserInputType.MouseButton1
+		and activeInput.UserInputType == Enum.UserInputType.MouseButton1) then
+		local wasCancel = input.UserInputState == Enum.UserInputState.Cancel
+		local wasTap = moved < CONFIG.DragThreshold
 		activeInput = nil
-		if not dragged then
-			enabled = not enabled
-			stroke.Color = if enabled then Color3.fromRGB(0, 255, 120) else Color3.new(1, 1, 1)
+		if wasTap and not wasCancel then
+			task.spawn(shoot)
 		end
 	end
 end)
 
-gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-	setPosition(button.Position.X.Offset, button.Position.Y.Offset)
-end)
+task.spawn(function()
+	while gui.Parent do
+		local activeMurdererName
+		local lines = {"Моя роль: " .. (ROLE_NAMES[getRole(player)] or "Мирный")}
 
--- Основной цикл
-local function step()
-	local character = player.Character
-	if not character then
-		return
-	end
-	local tool = character:FindFirstChildOfClass("Tool")
-	if tool then
-		tool:SetAttribute("AimPoint", nil)
-	end
+		for _, other in ipairs(Players:GetPlayers()) do
+			if other ~= player then
+				local role = getRole(other)
+				if role == "Murderer" then
+					local char = other.Character
+					local hum = char and char:FindFirstChildOfClass("Humanoid")
+					if hum and hum.Health > 0 then
+						activeMurdererName = other.Name
+					end
+				end
+				table.insert(lines, other.Name .. ": " .. (ROLE_NAMES[role] or "Мирный"))
+			end
+		end
 
-	local myRoot = character:FindFirstChild("HumanoidRootPart")
-	local myHumanoid = character:FindFirstChildOfClass("Humanoid")
-	if not enabled or not myRoot or not myRoot:IsA("BasePart") then
-		return
-	end
-	if not myHumanoid or myHumanoid.Health <= 0 then
-		return
-	end
+		if activeMurdererName then
+			if activeMurdererName ~= lastRevealed then
+				lastRevealed = activeMurdererName
+				showReveal(activeMurdererName)
+			end
+		else
+			lastRevealed = nil
+		end
 
-	local model, humanoid, root = findTarget(myRoot.Position)
-	if not model or not humanoid or not root or not tool then
-		return
-	end
-
-	local handle = tool:FindFirstChild("Handle")
-	local origin = if handle and handle:IsA("BasePart") then handle.Position else myRoot.Position
-	local aimPoint, bodyPoint = predict(model, humanoid, root, origin)
-
-	-- Оружие читает точку прицеливания из этого атрибута
-	tool:SetAttribute("AimPoint", aimPoint)
-
-	if os.clock() - lastShot >= CONFIG.COOLDOWN and isVisible(model, bodyPoint) then
-		lastShot = os.clock()
-		tool:Activate()
-		tool:Deactivate()
-	end
-end
-
-RunService.RenderStepped:Connect(function()
-	local ok, err = pcall(step)
-	if not ok and os.clock() - lastWarn > 2 then
-		lastWarn = os.clock()
-		warn("[AimTest]", err)
+		rolesLabel.Text = table.concat(lines, "\n")
+		task.wait(CONFIG.UpdateInterval)
 	end
 end)
