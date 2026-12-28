@@ -109,7 +109,6 @@ local function setupClientGuards(player)
 	ENV.Synt4xErr0r_GuardsInstalled = true
 	ENV.Synt4xErr0r_KickCount = ENV.Synt4xErr0r_KickCount or 0
 
-	-- Анти-AFK без сетевого спама
 	safeCall("AntiAFK", function()
 		if ENV.Synt4xErr0r_IdledConn then
 			pcall(function() ENV.Synt4xErr0r_IdledConn:Disconnect() end)
@@ -146,9 +145,6 @@ end
 local function setupMainMM2()
 	local player = Players.LocalPlayer
 	if not player then return end
-	if not player.Character then
-		pcall(function() player.CharacterAdded:Wait() end)
-	end
 
 	setupClientGuards(player)
 
@@ -163,15 +159,15 @@ local function setupMainMM2()
 	}
 
 	local CONFIG = {
-		Radius = 260,
+		Radius = 320,
 		SafeDistance = 0.5,
 		Cooldown = 0.25,
 		AimLockTime = 0.25,
-		FireTimeout = 0.2,
-		AimSmoothness = 0.92,
-		AimAngleThresholdRad = math.rad(1.5),
+		FireTimeout = 0.14,
+		AimSmoothness = 0.94,
+		AimAngleThresholdRad = math.rad(3.5),
 		RevealTime = 5,
-		DragThreshold = 10,
+		DragThreshold = 12,
 		UpdateInterval = 0.5,
 		DropScanInterval = 2.0,
 		ButtonSize = 52,
@@ -378,7 +374,7 @@ local function setupMainMM2()
 				hasReload = true
 			end
 		end
-		return cooldown, ammo, hasReload
+		return math.min(cooldown, 0.5), ammo, hasReload
 	end
 
 	local lastDropCheck = 0
@@ -404,10 +400,9 @@ local function setupMainMM2()
 	rayParams.IgnoreWater = true
 
 	local function isClearLine(origin, targetPos, ignoreA, ignoreB)
-		if not origin or not targetPos then return false end
+		if not origin or not targetPos then return true end
 		local dir = targetPos - origin
-		local dist = dir.Magnitude
-		if dist < 0.01 then return true end
+		if dir.Magnitude < 0.01 then return true end
 		local exclude = { ignoreA, ignoreB }
 		for _ = 1, 5 do
 			rayParams.FilterDescendantsInstances = exclude
@@ -440,15 +435,14 @@ local function setupMainMM2()
 	end
 
 	local cachedTarget = nil
-	local cachedTargetFrame = -1
+	local cachedTargetClock = -1
 
 	local function getTargetData(forceRefresh)
-		local frame = 0
-		pcall(function() frame = Workspace.DistributedGameTime end)
-		if not forceRefresh and cachedTargetFrame == frame then
+		local now = os.clock()
+		if not forceRefresh and (now - cachedTargetClock) < 0.016 then
 			return cachedTarget
 		end
-		cachedTargetFrame = frame
+		cachedTargetClock = now
 
 		local myChar = player.Character
 		if not isValidInstance(myChar) then
@@ -462,10 +456,7 @@ local function setupMainMM2()
 		end
 		local myRoot = myChar:FindFirstChild("HumanoidRootPart")
 		local myHead = myChar:FindFirstChild("Head")
-		local _, myGun = scanPlayer(player)
-		local gunHandle = isValidInstance(myGun) and myGun:FindFirstChild("Handle", true)
-		local origin = (isValidInstance(gunHandle) and gunHandle:IsA("BasePart") and gunHandle.Position)
-			or (isValidInstance(myHead) and myHead.Position)
+		local origin = (isValidInstance(myHead) and myHead.Position)
 			or (isValidInstance(myRoot) and myRoot.Position)
 		if not origin then
 			cachedTarget = nil
@@ -491,35 +482,28 @@ local function setupMainMM2()
 						local head = model:FindFirstChild("Head")
 						local root = model:FindFirstChild("HumanoidRootPart")
 						if hum and hum.Health > 0 and isValidInstance(root) then
-							local aimPart = nil
-							if isValidInstance(head) and isClearLine(origin, head.Position, myChar, model) then
-								aimPart = head
-							elseif isClearLine(origin, root.Position, myChar, model) then
-								aimPart = root
-							end
-							if aimPart then
-								local dist = (aimPart.Position - origin).Magnitude
-								if dist >= CONFIG.SafeDistance and dist <= CONFIG.Radius then
-									local toTarget = (aimPart.Position - camPos)
-									local angle = 0
-									if camLook and toTarget.Magnitude > 0.001 then
-										local dot = math.clamp(camLook:Dot(toTarget.Unit), -1, 1)
-										angle = math.acos(dot)
-									end
-									if angle < bestAngle or (math.abs(angle - bestAngle) < 0.01 and dist < bestDist) then
-										bestAngle = angle
-										bestDist = dist
-										bestTarget = {
-											player = other,
-											model = model,
-											hum = hum,
-											root = root,
-											head = isValidInstance(head) and head or root,
-											part = aimPart,
-											origin = origin,
-											dist = dist,
-										}
-									end
+							local aimPart = isValidInstance(head) and head or root
+							local dist = (aimPart.Position - origin).Magnitude
+							if dist >= CONFIG.SafeDistance and dist <= CONFIG.Radius then
+								local toTarget = (aimPart.Position - camPos)
+								local angle = 0
+								if camLook and toTarget.Magnitude > 0.001 then
+									local dot = math.clamp(camLook:Dot(toTarget.Unit), -1, 1)
+									angle = math.acos(dot)
+								end
+								if angle < bestAngle or (math.abs(angle - bestAngle) < 0.02 and dist < bestDist) then
+									bestAngle = angle
+									bestDist = dist
+									bestTarget = {
+										player = other,
+										model = model,
+										hum = hum,
+										root = root,
+										head = isValidInstance(head) and head or root,
+										part = aimPart,
+										origin = origin,
+										dist = dist,
+									}
 								end
 							end
 						end
@@ -563,13 +547,6 @@ local function setupMainMM2()
 		local offset = predicted - center
 		if offset.Magnitude > 0.4 then
 			predicted = center + offset.Unit * 0.4
-		end
-		local origin = target.origin
-		if origin and not isClearLine(origin, predicted, player.Character, target.model) then
-			if isClearLine(origin, center, player.Character, target.model) then
-				return center
-			end
-			return nil
 		end
 		return predicted
 	end
@@ -647,9 +624,6 @@ local function setupMainMM2()
 		if ammo == 0 and hasReload then return end
 		if os.clock() - lastShot < gunCooldown then return end
 
-		local target = getTargetData(true)
-		if not target or not predictAim(target) then return end
-
 		shooting = true
 		btnStroke.Color = Color3.fromRGB(255, 220, 80)
 
@@ -661,7 +635,6 @@ local function setupMainMM2()
 					if gun.Parent == myChar then break end
 				end
 			end
-			if gun.Parent ~= myChar then return end
 
 			local startClock = os.clock()
 			local fired = false
@@ -674,7 +647,7 @@ local function setupMainMM2()
 					local now = os.clock()
 					local curChar = player.Character
 					local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
-					if not isValidInstance(curChar) or not curHum or curHum.Health <= 0 or gun.Parent ~= curChar then
+					if not isValidInstance(curChar) or not curHum or curHum.Health <= 0 then
 						done = true
 						return
 					end
@@ -685,33 +658,32 @@ local function setupMainMM2()
 
 					local freshTarget = getTargetData(true)
 					local cam = Workspace.CurrentCamera
-					if not freshTarget or not cam or hasForceField(freshTarget.model) then
-						done = true
-						return
-					end
-
-					local aimPos = predictAim(freshTarget)
-					if not aimPos then
-						done = true
-						return
-					end
-
-					local camCF = cam.CFrame
-					local toAim = (aimPos - camCF.Position)
-					if toAim.Magnitude < 0.001 then return end
-					local goalCF = CFrame.lookAt(camCF.Position, aimPos)
 					local elapsed = now - startClock
-					local alpha = elapsed < 0.02 and 1 or CONFIG.AimSmoothness
-					cam.CFrame = camCF:Lerp(goalCF, alpha)
 
-					local angle = math.acos(math.clamp(cam.CFrame.LookVector:Dot(toAim.Unit), -1, 1))
-					if not fired and (angle < CONFIG.AimAngleThresholdRad or elapsed >= CONFIG.FireTimeout) then
-						if isClearLine(freshTarget.origin, aimPos, curChar, freshTarget.model) then
-							if fireGun(gun, freshTarget) then
-								fired = true
-								lastShot = os.clock()
-								done = true
+					if freshTarget and cam and not hasForceField(freshTarget.model) then
+						local aimPos = predictAim(freshTarget)
+						if aimPos then
+							local camCF = cam.CFrame
+							local toAim = (aimPos - camCF.Position)
+							if toAim.Magnitude > 0.001 then
+								local goalCF = CFrame.lookAt(camCF.Position, aimPos)
+								local alpha = elapsed < 0.02 and 1 or CONFIG.AimSmoothness
+								cam.CFrame = camCF:Lerp(goalCF, alpha)
+								local angle = math.acos(math.clamp(cam.CFrame.LookVector:Dot(toAim.Unit), -1, 1))
+								if not fired and gun.Parent == curChar and (angle < CONFIG.AimAngleThresholdRad or elapsed >= CONFIG.FireTimeout) then
+									if fireGun(gun, freshTarget) then
+										fired = true
+										lastShot = os.clock()
+										done = true
+									end
+								end
 							end
+						end
+					elseif not fired and gun.Parent == curChar and elapsed >= CONFIG.FireTimeout then
+						if fireGun(gun, nil) then
+							fired = true
+							lastShot = os.clock()
+							done = true
 						end
 					end
 				end)
@@ -735,12 +707,12 @@ local function setupMainMM2()
 			cachedDropState = false
 			lastDropCheck = 0
 			cachedTarget = nil
-			cachedTargetFrame = -1
+			cachedTargetClock = -1
 			btnStroke.Color = Color3.fromRGB(255, 90, 90)
 			task.defer(function()
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				local _, gun = scanPlayer(player)
-				if hum and isValidInstance(gun) and getTargetData(true) then
+				if hum and isValidInstance(gun) then
 					pcall(function() hum:EquipTool(gun) end)
 				end
 			end)
@@ -762,7 +734,7 @@ local function setupMainMM2()
 		end)
 	end))
 
-	table.insert(conns, UserInputService.InputChanged:Connect(function(input)
+	table.insert(conns, button.InputChanged:Connect(function(input)
 		safeCall("BtnInputChanged", function()
 			if not trackedInput or input ~= trackedInput then return end
 			local delta = input.Position - dragStartPos
@@ -782,13 +754,21 @@ local function setupMainMM2()
 		end)
 	end))
 
-	table.insert(conns, UserInputService.InputEnded:Connect(function(input)
+	table.insert(conns, button.InputEnded:Connect(function(input)
 		safeCall("BtnInputEnded", function()
 			if input ~= trackedInput then return end
-			local wasTap = movedDist < CONFIG.DragThreshold and input.UserInputState ~= Enum.UserInputState.Cancel
+			local wasTap = movedDist < CONFIG.DragThreshold
 			trackedInput = nil
 			if wasTap then
 				task.spawn(shoot)
+			end
+		end)
+	end))
+
+	table.insert(conns, UserInputService.InputEnded:Connect(function(input)
+		safeCall("GlobalInputEnded", function()
+			if input == trackedInput then
+				trackedInput = nil
 			end
 		end)
 	end))
@@ -929,31 +909,6 @@ local function setupAutoGrabGun()
 		panelExpanded = false,
 	}
 	ENV.AutoGrabGun = state
-
-	local function cloneArgs(args, depth, visited)
-		depth = depth or 0
-		if depth > 4 then
-			return args
-		end
-		visited = visited or setmetatable({}, { __mode = "k" })
-		if type(args) ~= "table" then
-			return args
-		end
-		if visited[args] then
-			return args
-		end
-		visited[args] = true
-		local out = {}
-		for k, v in pairs(args) do
-			if type(v) == "table" then
-				out[k] = cloneArgs(v, depth + 1, visited)
-			else
-				out[k] = v
-			end
-		end
-		return out
-	end
-	state.cloneArgs = cloneArgs
 
 	local function setProp(obj, prop, val)
 		if not isValidInstance(obj) then return end
