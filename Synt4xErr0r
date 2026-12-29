@@ -1,6 +1,5 @@
 -- ============================================================================
 -- 1. ReplicatedStorage > ModuleScript "AimModule"
--- Полный модуль прицеливания, валидации геометрии, упреждения и самодиагностики
 -- ============================================================================
 local Aim = {}
 
@@ -12,7 +11,8 @@ Aim.Config = {
 	MinDirMagnitude = 1e-4,
 	LeadFactor = 0.08,
 	MaxLeadSpeed = 160,
-	Version = 10,
+	CacheTtl = 0.12,
+	Version = 13,
 	PartPriority = {
 		"Head",
 		"HumanoidRootPart",
@@ -30,19 +30,23 @@ Aim.Defaults = {
 	MinDirMagnitude = 1e-4,
 	LeadFactor = 0.08,
 	MaxLeadSpeed = 160,
+	CacheTtl = 0.12,
 }
 
 Aim.Telemetry = {
 	Calls = 0,
 	Hits = 0,
 	Misses = 0,
+	CacheHits = 0,
 	Repairs = 0,
 	InvalidVectors = 0,
 	RaycastErrors = 0,
-	LastSelectedName = "none",
+	LastTarget = "none",
 	LastDistance = 0,
 	LastAngle = 0,
 }
+
+local TargetCache: {[Model]: {part: BasePart, pos: Vector3, exp: number}} = {}
 
 local function isFiniteNumber(value: any): boolean
 	return type(value) == "number"
@@ -62,6 +66,10 @@ local function isFiniteVector(vec: any): boolean
 	return math.abs(vec.X) <= maxC and math.abs(vec.Y) <= maxC and math.abs(vec.Z) <= maxC
 end
 
+local function defaultPriority(): {string}
+	return {"Head", "HumanoidRootPart", "UpperTorso", "LowerTorso", "Torso"}
+end
+
 local function sanitizeConfig()
 	local cfg = Aim.Config
 	local def = Aim.Defaults
@@ -69,7 +77,7 @@ local function sanitizeConfig()
 
 	if type(cfg) ~= "table" then
 		Aim.Config = table.clone(def)
-		Aim.Config.PartPriority = {"Head", "HumanoidRootPart", "UpperTorso", "LowerTorso", "Torso"}
+		Aim.Config.PartPriority = defaultPriority()
 		Aim.Telemetry.Repairs += 1
 		return
 	end
@@ -98,8 +106,12 @@ local function sanitizeConfig()
 		cfg.MaxLeadSpeed = def.MaxLeadSpeed
 		repaired = true
 	end
+	if not isFiniteNumber(cfg.CacheTtl) or cfg.CacheTtl < 0 or cfg.CacheTtl > 2 then
+		cfg.CacheTtl = def.CacheTtl
+		repaired = true
+	end
 	if type(cfg.PartPriority) ~= "table" or #cfg.PartPriority == 0 then
-		cfg.PartPriority = {"Head", "HumanoidRootPart", "UpperTorso", "LowerTorso", "Torso"}
+		cfg.PartPriority = defaultPriority()
 		repaired = true
 	end
 
@@ -125,8 +137,7 @@ end
 
 local function computeAngleDeg(dirA: Vector3, dirB: Vector3): number
 	local dot = math.clamp(dirA:Dot(dirB), -1, 1)
-	local rad = math.acos(dot)
-	local deg = math.deg(rad)
+	local deg = math.deg(math.acos(dot))
 	if not isFiniteNumber(deg) then
 		return 180
 	end
@@ -192,27 +203,35 @@ function Aim.getAimPoint(model: Model?): (BasePart?, Vector3?)
 		return nil, nil
 	end
 
+	local now = os.clock()
+	local cached = TargetCache[model]
+	if cached and cached.exp > now and cached.part.Parent and cached.part:IsDescendantOf(model) then
+		Aim.Telemetry.CacheHits += 1
+		return cached.part, cached.pos
+	end
+
 	for _, partName in ipairs(Aim.Config.PartPriority) do
 		local part = model:FindFirstChild(partName)
 		if part and part:IsA("BasePart") and part:IsDescendantOf(model) and isFiniteVector(part.Position) then
 			local lead = clampVelocityLead(part.AssemblyLinearVelocity)
 			local aimPos = part.Position + lead
-			if isFiniteVector(aimPos) then
-				return part, aimPos
-			end
-			return part, part.Position
+			local finalPos = if isFiniteVector(aimPos) then aimPos else part.Position
+			TargetCache[model] = {part = part, pos = finalPos, exp = now + Aim.Config.CacheTtl}
+			return part, finalPos
 		end
 	end
 
 	if model.PrimaryPart and model.PrimaryPart:IsA("BasePart") and isFiniteVector(model.PrimaryPart.Position) then
 		local lead = clampVelocityLead(model.PrimaryPart.AssemblyLinearVelocity)
-		return model.PrimaryPart, model.PrimaryPart.Position + lead
+		local finalPos = model.PrimaryPart.Position + lead
+		TargetCache[model] = {part = model.PrimaryPart, pos = finalPos, exp = now + Aim.Config.CacheTtl}
+		return model.PrimaryPart, finalPos
 	end
 
 	return nil, nil
 end
 
-local function evaluatePartCandidate(
+local function evaluateCandidate(
 	model: Model,
 	part: BasePart,
 	aimPos: Vector3,
@@ -292,8 +311,8 @@ function Aim.select(
 	local bestScore = math.huge
 	local bestDist = 0
 	local bestAngle = 0
-
 	local visited: {[Model]: boolean} = {}
+
 	for _, candidate in ipairs(targets) do
 		if typeof(candidate) ~= "Instance" then
 			continue
@@ -311,7 +330,7 @@ function Aim.select(
 			continue
 		end
 
-		local matched, newScore, metric = evaluatePartCandidate(
+		local matched, newScore, angle = evaluateCandidate(
 			model,
 			part,
 			aimPos,
@@ -326,13 +345,13 @@ function Aim.select(
 			bestPart = part
 			bestScore = newScore
 			bestDist = (aimPos - origin).Magnitude
-			bestAngle = metric
+			bestAngle = angle
 		end
 	end
 
 	if bestModel and bestPart then
 		Aim.Telemetry.Hits += 1
-		Aim.Telemetry.LastSelectedName = bestModel.Name
+		Aim.Telemetry.LastTarget = bestModel.Name
 		Aim.Telemetry.LastDistance = bestDist
 		Aim.Telemetry.LastAngle = bestAngle
 		return bestModel, bestPart
@@ -342,33 +361,8 @@ function Aim.select(
 	return nil, nil
 end
 
-function Aim.selectClosestToPoint(point: Vector3, targets: {Instance}?, maxRadius: number?): (Model?, BasePart?)
-	sanitizeConfig()
-	if not isFiniteVector(point) or type(targets) ~= "table" then
-		return nil, nil
-	end
-	local radius = if isFiniteNumber(maxRadius) and maxRadius > 0 then maxRadius else Aim.Config.MaxDistance
-	local bestModel: Model? = nil
-	local bestPart: BasePart? = nil
-	local bestDist = radius
-
-	for _, candidate in ipairs(targets) do
-		if typeof(candidate) ~= "Instance" or not candidate:IsA("Model") then
-			continue
-		end
-		local part, aimPos = Aim.getAimPoint(candidate)
-		if not part or not aimPos then
-			continue
-		end
-		local dist = (aimPos - point).Magnitude
-		if isFiniteNumber(dist) and dist <= bestDist then
-			bestDist = dist
-			bestModel = candidate
-			bestPart = part
-		end
-	end
-
-	return bestModel, bestPart
+function Aim.clearCache()
+	table.clear(TargetCache)
 end
 
 function Aim.repair(): boolean
@@ -384,16 +378,14 @@ return Aim
 
 -- ============================================================================
 -- 2. ServerScriptService > Script "RangeServer"
--- Сервер полигона: роли, GunDrop с защитой от гонки, точный ShootMurder, Watchdog
 -- ============================================================================
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local AimModuleInstance = RS:WaitForChild("AimModule")
-local Aim = require(AimModuleInstance)
+local Aim = require(RS:WaitForChild("AimModule"))
 
-local ServerConfig = {
+local Config = {
 	Roles = {"Innocent", "Murderer", "Sheriff"},
 	PickupSize = Vector3.new(10, 8, 10),
 	DropPosition = Vector3.new(10, 3, -10),
@@ -402,53 +394,63 @@ local ServerConfig = {
 	DamageAmount = 1000,
 	WatchdogInterval = 1.0,
 	DropStaleTimeout = 45,
-	MaxAuditLog = 64,
+	MaxAuditLog = 128,
 }
 
-local State = {
+local GUN_NAMES = {
+	Pistol = true,
+	Gun = true,
+	Revolver = true,
+	SheriffGun = true,
+}
+
+local KNIFE_NAMES = {
+	Knife = true,
+	MurderKnife = true,
+	Blade = true,
+}
+
+local ServerState = {
 	Remote = nil :: RemoteEvent?,
 	Targets = nil :: Folder?,
 	Drop = nil :: Part?,
 	DropCreatedAt = 0,
 	JoinedCount = 0,
-	NpcRespawnLock = false,
-	WatchdogRepairs = 0,
-	LastShotByPlayer = {} :: {[Player]: number},
-	AuditLog = {} :: {{t: number, event: string, detail: string}},
+	NpcLock = false,
+	Repairs = 0,
+	LastShot = {} :: {[Player]: number},
+	InventoryCache = {} :: {[number]: {hasGun: boolean, hasKnife: boolean, role: string, items: {string}}},
 	Connections = {} :: {[string]: RBXScriptConnection},
 	Functions = {} :: {[string]: (...any) -> ...any},
-	Health = {} :: {[string]: {fails: number, ok: number, lastErr: string}},
+	Health = {} :: {[string]: {ok: number, fails: number, lastErr: string}},
+	Audit = {} :: {{t: number, tag: string, info: string}},
 }
 
-local function pushAudit(eventName: string, detail: string)
-	table.insert(State.AuditLog, {
-		t = os.clock(),
-		event = eventName,
-		detail = detail,
-	})
-	if #State.AuditLog > ServerConfig.MaxAuditLog then
-		table.remove(State.AuditLog, 1)
+local function logAudit(tag: string, info: string)
+	table.insert(ServerState.Audit, {t = os.clock(), tag = tag, info = info})
+	if #ServerState.Audit > Config.MaxAuditLog then
+		table.remove(ServerState.Audit, 1)
 	end
 end
 
 local function registerFn(name: string, fn: (...any) -> ...any)
-	State.Functions[name] = fn
-	State.Health[name] = State.Health[name] or {fails = 0, ok = 0, lastErr = ""}
+	ServerState.Functions[name] = fn
+	ServerState.Health[name] = ServerState.Health[name] or {ok = 0, fails = 0, lastErr = ""}
 end
 
-local function callFn(name: string, ...: any): (boolean, any)
-	local fn = State.Functions[name]
+local function callGuarded(name: string, ...: any): (boolean, any)
+	local fn = ServerState.Functions[name]
 	if type(fn) ~= "function" then
 		return false, nil
 	end
 	local ok, res = pcall(fn, ...)
-	local h = State.Health[name]
+	local h = ServerState.Health[name]
 	if not ok then
 		if h then
 			h.fails += 1
 			h.lastErr = tostring(res)
 		end
-		pushAudit("fn_fail", name .. ": " .. tostring(res))
+		logAudit("fn_err", name .. ": " .. tostring(res))
 		return false, nil
 	end
 	if h then
@@ -458,17 +460,13 @@ local function callFn(name: string, ...: any): (boolean, any)
 end
 
 local function bindConn(key: string, conn: RBXScriptConnection?)
-	local old = State.Connections[key]
-	if old and typeof(old) == "RBXScriptConnection" then
+	local prev = ServerState.Connections[key]
+	if prev and typeof(prev) == "RBXScriptConnection" then
 		pcall(function()
-			old:Disconnect()
+			prev:Disconnect()
 		end)
 	end
-	if conn then
-		State.Connections[key] = conn
-	else
-		State.Connections[key] = nil
-	end
+	ServerState.Connections[key] = conn
 end
 
 local function isFinite(n: any): boolean
@@ -483,10 +481,7 @@ local function isUnitVector(v: any): boolean
 		return false
 	end
 	local mag = v.Magnitude
-	if not isFinite(mag) or mag < 0.01 then
-		return false
-	end
-	return math.abs(mag - 1) <= 0.05
+	return isFinite(mag) and mag >= 0.01 and math.abs(mag - 1) <= 0.05
 end
 
 local function getLiveHumanoid(char: Model?): Humanoid?
@@ -494,111 +489,151 @@ local function getLiveHumanoid(char: Model?): Humanoid?
 		return nil
 	end
 	local hum = char:FindFirstChildOfClass("Humanoid")
-	if not hum or not hum.Parent then
-		return nil
-	end
-	if not isFinite(hum.Health) or hum.Health <= 0 then
+	if not hum or not hum.Parent or not isFinite(hum.Health) or hum.Health <= 0 then
 		return nil
 	end
 	return hum
 end
 
+local function inspectContainerTools(container: Instance?, outItems: {string}): (boolean, boolean)
+	local hasGun = false
+	local hasKnife = false
+	if not container then
+		return false, false
+	end
+	local ok, children = pcall(function()
+		return container:GetChildren()
+	end)
+	if not ok or type(children) ~= "table" then
+		return false, false
+	end
+	for _, child in ipairs(children) do
+		if child:IsA("Tool") then
+			table.insert(outItems, child.Name)
+			local low = string.lower(child.Name)
+			if GUN_NAMES[child.Name] or string.find(low, "gun") or string.find(low, "pistol") or string.find(low, "revolver") then
+				hasGun = true
+			end
+			if KNIFE_NAMES[child.Name] or string.find(low, "knife") or string.find(low, "blade") then
+				hasKnife = true
+			end
+		end
+	end
+	return hasGun, hasKnife
+end
+
+local function analyzeInventory(player: Player): (boolean, boolean, {string})
+	local items: {string} = {}
+	local bpGun, bpKnife = inspectContainerTools(player:FindFirstChildOfClass("Backpack"), items)
+	local chGun, chKnife = inspectContainerTools(player.Character, items)
+	return bpGun or chGun, bpKnife or chKnife, items
+end
+
+local function resolveEffectiveRole(player: Player): string
+	local hasGun, hasKnife, items = analyzeInventory(player)
+	local attrRole = player:GetAttribute("Role")
+
+	local resolved: string
+	if hasGun then
+		resolved = "Sheriff"
+	elseif hasKnife then
+		resolved = "Murderer"
+	elseif attrRole == "Murderer" or attrRole == "Sheriff" or attrRole == "Innocent" then
+		resolved = attrRole
+	else
+		resolved = "Innocent"
+	end
+
+	if attrRole ~= resolved then
+		player:SetAttribute("Role", resolved)
+		logAudit("role_sync", player.Name .. " -> " .. resolved)
+	end
+
+	ServerState.InventoryCache[player.UserId] = {
+		hasGun = hasGun,
+		hasKnife = hasKnife,
+		role = resolved,
+		items = items,
+	}
+	return resolved
+end
+
 local function ensureRemote(): RemoteEvent
-	local current = State.Remote
+	local current = ServerState.Remote
 	if current and current.Parent == RS and current:IsA("RemoteEvent") then
 		return current
 	end
 	local existing = RS:FindFirstChild("RangeShoot")
 	if existing and existing:IsA("RemoteEvent") then
-		State.Remote = existing
+		ServerState.Remote = existing
 		return existing
 	end
 	if existing then
-		pcall(function()
-			existing:Destroy()
-		end)
+		pcall(function() existing:Destroy() end)
 	end
 	local created = Instance.new("RemoteEvent")
 	created.Name = "RangeShoot"
 	created.Parent = RS
-	State.Remote = created
-	State.WatchdogRepairs += 1
-	pushAudit("repair_remote", "RangeShoot recreated")
+	ServerState.Remote = created
+	ServerState.Repairs += 1
+	logAudit("repair_remote", "RangeShoot")
 	return created
 end
 
-local function ensureTargetsFolder(): Folder
-	local current = State.Targets
+local function ensureTargets(): Folder
+	local current = ServerState.Targets
 	if current and current.Parent == workspace and current:IsA("Folder") then
 		return current
 	end
 	local existing = workspace:FindFirstChild("Targets")
 	if existing and existing:IsA("Folder") then
-		State.Targets = existing
+		ServerState.Targets = existing
 		return existing
 	end
 	if existing then
-		pcall(function()
-			existing:Destroy()
-		end)
+		pcall(function() existing:Destroy() end)
 	end
 	local folder = Instance.new("Folder")
 	folder.Name = "Targets"
 	folder.Parent = workspace
-	State.Targets = folder
-	State.WatchdogRepairs += 1
-	pushAudit("repair_targets", "Targets folder recreated")
+	ServerState.Targets = folder
+	ServerState.Repairs += 1
+	logAudit("repair_targets", "Targets")
 	return folder
 end
 
-local function createDummyModel(position: Vector3): Model
+local function createDummy(pos: Vector3): Model
 	local model = Instance.new("Model")
 	model.Name = "Dummy"
 
 	local root = Instance.new("Part")
-	root.Name = "HumanoidRootPart"
-	root.Size = Vector3.new(2, 2, 1)
-	root.Position = position
-	root.Parent = model
+	root.Name, root.Size, root.Position, root.Parent = "HumanoidRootPart", Vector3.new(2, 2, 1), pos, model
 
 	local head = Instance.new("Part")
-	head.Name = "Head"
-	head.Size = Vector3.new(1.2, 1.2, 1.2)
-	head.Position = position + Vector3.new(0, 1.6, 0)
-	head.Massless = true
-	head.CanCollide = false
-	head.Parent = model
+	head.Name, head.Size, head.Position = "Head", Vector3.new(1.2, 1.2, 1.2), pos + Vector3.new(0, 1.6, 0)
+	head.Massless, head.CanCollide, head.Parent = true, false, model
 
 	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = root
-	weld.Part1 = head
-	weld.Parent = root
+	weld.Part0, weld.Part1, weld.Parent = root, head, root
 
 	local hum = Instance.new("Humanoid")
-	hum.RequiresNeck = false
-	hum.HipHeight = 2
-	hum.RigType = Enum.HumanoidRigType.R15
-	hum.UseJumpPower = true
-	hum.JumpPower = 50
-	hum.Parent = model
+	hum.RequiresNeck, hum.HipHeight, hum.RigType = false, 2, Enum.HumanoidRigType.R15
+	hum.UseJumpPower, hum.JumpPower, hum.Parent = true, 50, model
 
 	model.PrimaryPart = root
-	pcall(function()
-		root:SetNetworkOwner(nil)
-	end)
-
+	pcall(function() root:SetNetworkOwner(nil) end)
 	return model
 end
 
 local function spawnNpc()
-	if State.NpcRespawnLock then
+	if ServerState.NpcLock then
 		return
 	end
-	State.NpcRespawnLock = true
+	ServerState.NpcLock = true
 
 	local ok, err = pcall(function()
-		local folder = ensureTargetsFolder()
-		local model = createDummyModel(ServerConfig.NpcSpawnPosition)
+		local folder = ensureTargets()
+		local model = createDummy(Config.NpcSpawnPosition)
 		model.Parent = folder
 
 		local hum = model:FindFirstChildOfClass("Humanoid")
@@ -606,27 +641,22 @@ local function spawnNpc()
 			hum.Died:Once(function()
 				task.wait(2)
 				if model.Parent then
-					pcall(function()
-						model:Destroy()
-					end)
+					pcall(function() model:Destroy() end)
 				end
-				callFn("spawnNpc")
+				callGuarded("spawnNpc")
 			end)
-
 			task.spawn(function()
 				while model.Parent and hum.Parent and hum.Health > 0 do
-					pcall(function()
-						hum.Jump = true
-					end)
+					pcall(function() hum.Jump = true end)
 					task.wait(0.7)
 				end
 			end)
 		end
 	end)
 
-	State.NpcRespawnLock = false
+	ServerState.NpcLock = false
 	if not ok then
-		pushAudit("spawn_npc_err", tostring(err))
+		logAudit("npc_err", tostring(err))
 	end
 end
 
@@ -639,63 +669,45 @@ local function giveGun(player: Player)
 	if not hum or not char then
 		return
 	end
-	local backpack = player:FindFirstChildOfClass("Backpack")
-	local gun = char:FindFirstChild("Pistol") or (backpack and backpack:FindFirstChild("Pistol"))
+	local bp = player:FindFirstChildOfClass("Backpack")
+	local gun = char:FindFirstChild("Pistol") or (bp and bp:FindFirstChild("Pistol"))
 	if not gun then
 		local tool = Instance.new("Tool")
 		tool.Name = "Pistol"
 		tool.RequiresHandle = true
-
 		local handle = Instance.new("Part")
-		handle.Name = "Handle"
-		handle.Size = Vector3.new(0.3, 0.6, 1.4)
-		handle.Parent = tool
-
-		tool.Parent = backpack or char
+		handle.Name, handle.Size, handle.Parent = "Handle", Vector3.new(0.3, 0.6, 1.4), tool
+		tool.Parent = bp or char
 		gun = tool
 	end
-	pcall(function()
-		hum:EquipTool(gun)
-	end)
+	pcall(function() hum:EquipTool(gun) end)
 end
 
 local function clearDrop()
-	local current = State.Drop
-	State.Drop = nil
-	State.DropCreatedAt = 0
-	if current and current.Parent then
-		pcall(function()
-			current:Destroy()
-		end)
+	local part = ServerState.Drop
+	ServerState.Drop = nil
+	ServerState.DropCreatedAt = 0
+	if part and part.Parent then
+		pcall(function() part:Destroy() end)
 	end
 end
 
 local function dropGun(position: Vector3)
-	if State.Drop and State.Drop.Parent then
+	if ServerState.Drop and ServerState.Drop.Parent then
 		return
 	end
 	clearDrop()
 
 	local part = Instance.new("Part")
-	part.Name = "GunDrop"
-	part.Size = ServerConfig.PickupSize
-	part.Position = position
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.Transparency = 0.7
-	part.Color = Color3.fromRGB(48, 128, 255)
+	part.Name, part.Size, part.Position = "GunDrop", Config.PickupSize, position
+	part.Anchored, part.CanCollide, part.CanQuery, part.Transparency = true, false, false, 0.7
+	part.Color, part.Parent = Color3.fromRGB(48, 128, 255), workspace
 	part:SetAttribute("Claimed", false)
-	part.Parent = workspace
-
-	State.Drop = part
-	State.DropCreatedAt = os.clock()
+	ServerState.Drop = part
+	ServerState.DropCreatedAt = os.clock()
 
 	part.Touched:Connect(function(hit)
-		if State.Drop ~= part or not part.Parent then
-			return
-		end
-		if part:GetAttribute("Claimed") == true then
+		if ServerState.Drop ~= part or not part.Parent or part:GetAttribute("Claimed") == true then
 			return
 		end
 		if not hit or not hit.Parent then
@@ -709,34 +721,27 @@ local function dropGun(position: Vector3)
 		end
 		local p = Players:GetPlayerFromCharacter(charModel)
 		local hum = getLiveHumanoid(charModel)
-		if not p or not hum then
+		if not p or not hum or workspace:GetAttribute("RoundActive") ~= true then
 			return
 		end
-		if workspace:GetAttribute("RoundActive") ~= true then
-			return
-		end
-		if p:GetAttribute("Role") ~= "Innocent" then
+		if resolveEffectiveRole(p) ~= "Innocent" then
 			return
 		end
 
 		part:SetAttribute("Claimed", true)
-		State.Drop = nil
-		State.DropCreatedAt = 0
-		pcall(function()
-			part:Destroy()
-		end)
+		ServerState.Drop = nil
+		ServerState.DropCreatedAt = 0
+		pcall(function() part:Destroy() end)
 		p:SetAttribute("Role", "Sheriff")
-		callFn("giveGun", p)
-		pushAudit("gun_pickup", p.Name)
+		callGuarded("giveGun", p)
+		logAudit("pickup", p.Name)
 	end)
 end
 
 local function findMurderer(shooter: Player): Player?
 	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= shooter and p:GetAttribute("Role") == "Murderer" then
-			if getLiveHumanoid(p.Character) then
-				return p
-			end
+		if p ~= shooter and resolveEffectiveRole(p) == "Murderer" and getLiveHumanoid(p.Character) then
+			return p
 		end
 	end
 	return nil
@@ -747,17 +752,14 @@ local function applyDirectHit(model: Model?): boolean
 	if not hum or not model then
 		return false
 	end
-	local part, aimPos = Aim.getAimPoint(model)
-	if not part or not aimPos then
+	local part = Aim.getAimPoint(model)
+	if not part then
 		return false
 	end
 	local ok = pcall(function()
-		hum:TakeDamage(ServerConfig.DamageAmount)
+		hum:TakeDamage(Config.DamageAmount)
 	end)
-	if not ok then
-		return false
-	end
-	return hum.Health <= 0
+	return ok and hum.Health <= 0
 end
 
 local function sendResult(player: Player, okHit: boolean, reason: string)
@@ -773,17 +775,23 @@ local function handleShoot(player: Player, look: any, mode: any)
 	if not player or not player.Parent then
 		return
 	end
-	if player:GetAttribute("Role") ~= "Sheriff" then
+	if workspace:GetAttribute("RoundActive") == false then
+		sendResult(player, false, "round_inactive")
+		return
+	end
+	local role = resolveEffectiveRole(player)
+	local info = ServerState.InventoryCache[player.UserId]
+	local hasGun = info and info.hasGun or false
+	if role ~= "Sheriff" and not hasGun then
 		sendResult(player, false, "role")
 		return
 	end
 
 	local now = os.clock()
-	local prev = State.LastShotByPlayer[player] or 0
-	if now - prev < ServerConfig.ShotCooldown then
+	if now - (ServerState.LastShot[player] or 0) < Config.ShotCooldown then
 		return
 	end
-	State.LastShotByPlayer[player] = now
+	ServerState.LastShot[player] = now
 
 	local char = player.Character
 	local head = char and char:FindFirstChild("Head")
@@ -792,7 +800,8 @@ local function handleShoot(player: Player, look: any, mode: any)
 		return
 	end
 
-	callFn("giveGun", player)
+	callGuarded("giveGun", player)
+	player:SetAttribute("Role", "Sheriff")
 
 	if mode == "ShootMurder" then
 		local murderer = findMurderer(player)
@@ -801,7 +810,7 @@ local function handleShoot(player: Player, look: any, mode: any)
 			return
 		end
 		local hitOk = applyDirectHit(murderer.Character)
-		pushAudit("shoot_murder", player.Name .. "->" .. murderer.Name .. ":" .. tostring(hitOk))
+		logAudit("shoot_murder", player.Name .. "->" .. murderer.Name .. ":" .. tostring(hitOk))
 		sendResult(player, hitOk, hitOk and "hit" or "miss")
 		return
 	end
@@ -810,12 +819,10 @@ local function handleShoot(player: Player, look: any, mode: any)
 		sendResult(player, false, "bad_vec")
 		return
 	end
-
 	local murderer = findMurderer(player)
 	local list = if murderer and murderer.Character
 		then {murderer.Character}
-		else ensureTargetsFolder():GetChildren()
-
+		else ensureTargets():GetChildren()
 	local okAim, model = pcall(function()
 		return Aim.select(head.Position, look, list, {char}, false)
 	end)
@@ -826,47 +833,41 @@ end
 local function bindRemote()
 	local rem = ensureRemote()
 	bindConn("remote_server", rem.OnServerEvent:Connect(function(player, look, mode)
-		callFn("handleShoot", player, look, mode)
+		callGuarded("handleShoot", player, look, mode)
 	end))
 end
 
 local function bindPlayer(player: Player)
-	if not player or not player.Parent then
-		return
-	end
-	State.JoinedCount += 1
+	ServerState.JoinedCount += 1
 	if not player:GetAttribute("Role") then
-		local idx = ((State.JoinedCount - 1) % #ServerConfig.Roles) + 1
-		player:SetAttribute("Role", ServerConfig.Roles[idx])
+		player:SetAttribute("Role", Config.Roles[(ServerState.JoinedCount - 1) % #Config.Roles + 1])
 	end
 	if workspace:GetAttribute("RoundActive") == nil then
 		workspace:SetAttribute("RoundActive", true)
 	end
+	resolveEffectiveRole(player)
 
 	bindConn("char_" .. player.UserId, player.CharacterAdded:Connect(function(char)
 		local hum = char:WaitForChild("Humanoid", 10)
 		if not hum or not hum:IsA("Humanoid") then
 			return
 		end
-		if player:GetAttribute("Role") == "Sheriff" then
-			task.defer(function()
-				callFn("giveGun", player)
-			end)
+		local role = resolveEffectiveRole(player)
+		if role == "Sheriff" then
+			task.defer(function() callGuarded("giveGun", player) end)
 		end
 		hum.Died:Once(function()
-			if player:GetAttribute("Role") == "Sheriff" then
+			if resolveEffectiveRole(player) == "Sheriff" then
 				player:SetAttribute("Role", "Innocent")
 				local root = char:FindFirstChild("HumanoidRootPart")
-				local dropPos = if root and root:IsA("BasePart")
-					then root.Position
-					else ServerConfig.DropPosition
-				callFn("dropGun", dropPos)
+				local pos = if root and root:IsA("BasePart") then root.Position else Config.DropPosition
+				callGuarded("dropGun", pos)
 			end
 		end)
 	end))
 
-	if player:GetAttribute("Role") == "Innocent" then
-		callFn("dropGun", ServerConfig.DropPosition)
+	if resolveEffectiveRole(player) == "Innocent" then
+		callGuarded("dropGun", Config.DropPosition)
 	end
 end
 
@@ -878,52 +879,54 @@ registerFn("handleShoot", handleShoot)
 registerFn("bindRemote", bindRemote)
 
 ensureRemote()
-ensureTargetsFolder()
-callFn("spawnNpc")
+ensureTargets()
+callGuarded("spawnNpc")
 bindRemote()
 
-bindConn("player_added", Players.PlayerAdded:Connect(function(player)
-	callFn("bindPlayer", player)
-end))
-
-bindConn("player_removing", Players.PlayerRemoving:Connect(function(player)
-	State.LastShotByPlayer[player] = nil
-	bindConn("char_" .. player.UserId, nil)
-	if player:GetAttribute("Role") == "Sheriff" then
-		callFn("dropGun", ServerConfig.DropPosition)
+bindConn("p_add", Players.PlayerAdded:Connect(function(p) callGuarded("bindPlayer", p) end))
+bindConn("p_rem", Players.PlayerRemoving:Connect(function(p)
+	ServerState.LastShot[p] = nil
+	ServerState.InventoryCache[p.UserId] = nil
+	bindConn("char_" .. p.UserId, nil)
+	if p:GetAttribute("Role") == "Sheriff" then
+		callGuarded("dropGun", Config.DropPosition)
 	end
 end))
 
 for _, p in ipairs(Players:GetPlayers()) do
-	callFn("bindPlayer", p)
+	callGuarded("bindPlayer", p)
 end
 
-local lastWatchdogTick = 0
-bindConn("server_watchdog", RunService.Heartbeat:Connect(function()
+local lastWd = 0
+bindConn("watchdog", RunService.Heartbeat:Connect(function()
 	local now = os.clock()
-	if now - lastWatchdogTick < ServerConfig.WatchdogInterval then
+	if now - lastWd < Config.WatchdogInterval then
 		return
 	end
-	lastWatchdogTick = now
+	lastWd = now
 
 	local rem = ensureRemote()
-	local remConn = State.Connections["remote_server"]
-	if not remConn or not remConn.Connected or rem ~= State.Remote then
+	local rc = ServerState.Connections["remote_server"]
+	if not rc or not rc.Connected or rem ~= ServerState.Remote then
 		bindRemote()
 	end
 
-	local folder = ensureTargetsFolder()
-	if #folder:GetChildren() == 0 and not State.NpcRespawnLock then
-		callFn("spawnNpc")
+	local folder = ensureTargets()
+	if #folder:GetChildren() == 0 and not ServerState.NpcLock then
+		callGuarded("spawnNpc")
 	end
 
-	if State.Drop and State.Drop.Parent then
-		if now - State.DropCreatedAt > ServerConfig.DropStaleTimeout then
+	if ServerState.Drop and ServerState.Drop.Parent then
+		if now - ServerState.DropCreatedAt > Config.DropStaleTimeout then
 			clearDrop()
-			callFn("dropGun", ServerConfig.DropPosition)
+			callGuarded("dropGun", Config.DropPosition)
 		end
-	elseif State.Drop then
-		State.Drop = nil
+	elseif ServerState.Drop then
+		ServerState.Drop = nil
+	end
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		resolveEffectiveRole(p)
 	end
 
 	if type(Aim.repair) == "function" then
@@ -933,7 +936,6 @@ end))
 
 -- ============================================================================
 -- 3. StarterPlayerScripts > LocalScript "RangeClient"
--- Чистый UI (ROLES в (0,0) + кнопка SHOOT MURDER) и скрытый фоновый Guard
 -- ============================================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -960,6 +962,7 @@ local ClientConfig = {
 	MaxLinearSpeed = 140,
 	ClampLinearSpeed = 220,
 	DampTargetSpeed = 60,
+	MaxEventLog = 64,
 	RoleColors = {
 		Murderer = "#FF2A2A",
 		Sheriff = "#2A85FF",
@@ -969,14 +972,13 @@ local ClientConfig = {
 
 local env = (typeof(getgenv) == "function" and getgenv()) or _G
 env.__RANGE_POLYGON_STATE = env.__RANGE_POLYGON_STATE or {}
-local sharedState = env.__RANGE_POLYGON_STATE
-
-if type(sharedState.cleanup) == "function" then
-	pcall(sharedState.cleanup)
+local state = env.__RANGE_POLYGON_STATE
+if type(state.cleanup) == "function" then
+	pcall(state.cleanup)
 end
 
-local sessionId = (sharedState.sessionId or 0) + 1
-sharedState.sessionId = sessionId
+local sessionId = (state.sessionId or 0) + 1
+state.sessionId = sessionId
 
 local Guard = {
 	active = true,
@@ -987,7 +989,8 @@ local Guard = {
 	lastResult = "idle",
 	conns = {} :: {[string]: RBXScriptConnection},
 	savedParts = {} :: {[BasePart]: {CanCollide: boolean, CanTouch: boolean}},
-	playerHooks = {} :: {[number]: boolean},
+	roleCache = {} :: {[number]: string},
+	eventLog = {} :: {{t: number, msg: string}},
 	gui = nil :: ScreenGui?,
 	list = nil :: TextLabel?,
 	button = nil :: TextButton?,
@@ -997,29 +1000,72 @@ local Guard = {
 	moved = false,
 }
 
-local function isCurrentSession(): boolean
-	return Guard.active and sharedState.sessionId == sessionId
+local function pushEvent(msg: string)
+	table.insert(Guard.eventLog, {t = os.clock(), msg = msg})
+	if #Guard.eventLog > ClientConfig.MaxEventLog then
+		table.remove(Guard.eventLog, 1)
+	end
 end
 
-local function bindGuardConn(key: string, conn: RBXScriptConnection?)
+local function isCurrent(): boolean
+	return Guard.active and state.sessionId == sessionId
+end
+
+local function track(key: string, conn: RBXScriptConnection?)
 	local prev = Guard.conns[key]
 	if prev and typeof(prev) == "RBXScriptConnection" then
-		pcall(function()
-			prev:Disconnect()
-		end)
+		pcall(function() prev:Disconnect() end)
 	end
-	if conn then
-		Guard.conns[key] = conn
-	else
-		Guard.conns[key] = nil
-	end
+	Guard.conns[key] = conn
 end
 
-local function escapeRichText(text: string): string
-	local s = string.gsub(text, "&", "&amp;")
-	s = string.gsub(s, "<", "&lt;")
-	s = string.gsub(s, ">", "&gt;")
-	return s
+local function esc(s: string): string
+	local out = string.gsub(s, "&", "&amp;")
+	out = string.gsub(out, "<", "&lt;")
+	out = string.gsub(out, ">", "&gt;")
+	return out
+end
+
+local function analyzePlayerRole(p: Player): string
+	local attrRole = p:GetAttribute("Role")
+	local detected: string? = nil
+
+	local char = p.Character
+	if char then
+		for _, inst in ipairs(char:GetChildren()) do
+			if inst:IsA("Tool") then
+				local low = string.lower(inst.Name)
+				if string.find(low, "gun") or string.find(low, "pistol") or string.find(low, "revolver") then
+					detected = "Sheriff"
+					break
+				elseif string.find(low, "knife") or string.find(low, "blade") then
+					detected = "Murderer"
+					break
+				end
+			end
+		end
+	end
+
+	local role = detected or (type(attrRole) == "string" and attrRole ~= "" and attrRole) or "?"
+	Guard.roleCache[p.UserId] = role
+	return role
+end
+
+local function analyzeServerState()
+	local total = #Players:GetPlayers()
+	local hasMurder, hasSheriff = false, false
+	for _, p in ipairs(Players:GetPlayers()) do
+		local r = analyzePlayerRole(p)
+		if r == "Murderer" then hasMurder = true end
+		if r == "Sheriff" then hasSheriff = true end
+	end
+	state.serverAnalysis = {
+		players = total,
+		hasMurder = hasMurder,
+		hasSheriff = hasSheriff,
+		roundActive = workspace:GetAttribute("RoundActive") == true,
+		lastResult = Guard.lastResult,
+	}
 end
 
 local function saveAndDisableCollide(part: BasePart)
@@ -1027,10 +1073,7 @@ local function saveAndDisableCollide(part: BasePart)
 		return
 	end
 	if Guard.savedParts[part] == nil then
-		Guard.savedParts[part] = {
-			CanCollide = part.CanCollide,
-			CanTouch = part.CanTouch,
-		}
+		Guard.savedParts[part] = {CanCollide = part.CanCollide, CanTouch = part.CanTouch}
 		part.Destroying:Once(function()
 			Guard.savedParts[part] = nil
 		end)
@@ -1043,8 +1086,8 @@ local function saveAndDisableCollide(part: BasePart)
 	end)
 end
 
-local function applyNoCollideToCharacter(char: Model?)
-	if not isCurrentSession() or not char or not char.Parent then
+local function applyNoCollide(char: Model?)
+	if not isCurrent() or not char or not char.Parent then
 		return
 	end
 	for _, inst in ipairs(char:GetDescendants()) do
@@ -1054,39 +1097,33 @@ local function applyNoCollideToCharacter(char: Model?)
 	end
 end
 
-local function bindOtherPlayer(other: Player)
-	if other == player or not isCurrentSession() then
+local function bindPlayer(p: Player)
+	if p == player or not isCurrent() then
 		return
 	end
-	if other.Character then
-		applyNoCollideToCharacter(other.Character)
+	if p.Character then
+		applyNoCollide(p.Character)
 	end
-	local key = "p_char_" .. other.UserId
-	bindGuardConn(key, other.CharacterAdded:Connect(function(char)
+	track("p_char_" .. p.UserId, p.CharacterAdded:Connect(function(char)
 		local sid = sessionId
 		task.delay(0.15, function()
-			if Guard.active and sharedState.sessionId == sid then
-				applyNoCollideToCharacter(char)
+			if Guard.active and state.sessionId == sid then
+				applyNoCollide(char)
 			end
 		end)
 	end))
-	Guard.playerHooks[other.UserId] = true
 end
 
-local function installLocalKickGuard()
-	if typeof(hookmetamethod) ~= "function" or typeof(getnamecallmethod) ~= "function" then
-		return
-	end
+if typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function" then
 	pcall(function()
 		local oldNamecall
 		oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-			if isCurrentSession() and not Guard.inKickHook and self == player then
+			if isCurrent() and not Guard.inKickHook and self == player then
 				local method = getnamecallmethod()
 				if method == "Kick" or method == "kick" then
 					Guard.inKickHook = true
-					task.defer(function()
-						Guard.inKickHook = false
-					end)
+					pushEvent("kick_blocked")
+					task.defer(function() Guard.inKickHook = false end)
 					return nil
 				end
 			end
@@ -1096,7 +1133,7 @@ local function installLocalKickGuard()
 end
 
 local function dampSelfFling()
-	if not isCurrentSession() then
+	if not isCurrent() then
 		return
 	end
 	local char = player.Character
@@ -1116,15 +1153,16 @@ local function dampSelfFling()
 	end
 end
 
-local function bindRemoteListener()
-	if not isCurrentSession() then
+local function bindRemoteClient()
+	if not isCurrent() then
 		return
 	end
 	local rem = RS:FindFirstChild("RangeShoot")
 	if rem and rem:IsA("RemoteEvent") then
-		bindGuardConn("rem_client", rem.OnClientEvent:Connect(function(kind, okHit, reason)
+		track("rem_client", rem.OnClientEvent:Connect(function(kind, okHit, reason)
 			if kind == "ShootResult" then
 				Guard.lastResult = if okHit then "HIT" else ("FAIL:" .. tostring(reason))
+				pushEvent("shoot:" .. Guard.lastResult)
 			end
 		end))
 	end
@@ -1137,23 +1175,20 @@ local function triggerShootMurder()
 	end
 	local cam = workspace.CurrentCamera
 	local look = if cam then cam.CFrame.LookVector else Vector3.new(0, 0, -1)
+	pushEvent("fire_shoot_murder")
 	pcall(function()
 		rem:FireServer(look, "ShootMurder")
 	end)
 end
 
 local function ensureGui()
-	if not isCurrentSession() then
+	if not isCurrent() then
 		return
 	end
-
-	local existing = playerGui:FindFirstChild(ClientConfig.GuiName)
-	if existing and existing ~= Guard.gui then
-		pcall(function()
-			existing:Destroy()
-		end)
+	local old = playerGui:FindFirstChild(ClientConfig.GuiName)
+	if old and old ~= Guard.gui then
+		pcall(function() old:Destroy() end)
 	end
-
 	if not Guard.gui or not Guard.gui.Parent then
 		local gui = Instance.new("ScreenGui")
 		gui.Name = ClientConfig.GuiName
@@ -1163,8 +1198,9 @@ local function ensureGui()
 		gui.Parent = playerGui
 		Guard.gui = gui
 		Guard.repairs += 1
+		pushEvent("gui_created")
 
-		bindGuardConn("gui_destroying", gui.Destroying:Connect(function()
+		track("gui_destroy", gui.Destroying:Connect(function()
 			Guard.activeInput = nil
 			Guard.moved = false
 			Guard.gui = nil
@@ -1211,10 +1247,9 @@ local function ensureGui()
 		local corner = Instance.new("UICorner")
 		corner.CornerRadius = UDim.new(0, 10)
 		corner.Parent = btn
-
 		Guard.button = btn
 
-		bindGuardConn("btn_began", btn.InputBegan:Connect(function(input)
+		track("btn_began", btn.InputBegan:Connect(function(input)
 			local t = input.UserInputType
 			if not Guard.activeInput and (t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch) then
 				Guard.activeInput = input
@@ -1223,27 +1258,25 @@ local function ensureGui()
 				Guard.moved = false
 			end
 		end))
-
-		bindGuardConn("btn_changed", UIS.InputChanged:Connect(function(input)
+		track("btn_move", UIS.InputChanged:Connect(function(input)
 			local active = Guard.activeInput
 			if not active or not Guard.button then
 				return
 			end
-			local isMouseMove = active.UserInputType == Enum.UserInputType.MouseButton1
+			local mouse = active.UserInputType == Enum.UserInputType.MouseButton1
 				and input.UserInputType == Enum.UserInputType.MouseMovement
-			if input ~= active and not isMouseMove then
+			if input ~= active and not mouse then
 				return
 			end
-			local delta = input.Position - Guard.startInputPos
-			if delta.Magnitude > ClientConfig.DragThresholdPx then
+			local d = input.Position - Guard.startInputPos
+			if d.Magnitude > ClientConfig.DragThresholdPx then
 				Guard.moved = true
 			end
 			if Guard.moved then
-				Guard.button.Position = Guard.startBtnPos + UDim2.fromOffset(delta.X, delta.Y)
+				Guard.button.Position = Guard.startBtnPos + UDim2.fromOffset(d.X, d.Y)
 			end
 		end))
-
-		bindGuardConn("btn_ended", UIS.InputEnded:Connect(function(input)
+		track("btn_end", UIS.InputEnded:Connect(function(input)
 			local active = Guard.activeInput
 			if not active or input.UserInputType ~= active.UserInputType then
 				return
@@ -1261,96 +1294,80 @@ local function ensureGui()
 	end
 end
 
-local function refreshRoleList()
-	if not isCurrentSession() then
+local function refreshRoles()
+	if not isCurrent() or not Guard.list or not Guard.list.Parent then
 		return
 	end
-	local label = Guard.list
-	if not label or not label.Parent then
-		return
-	end
-
+	analyzeServerState()
 	local lines = {"<b>ROLES</b>"}
 	for _, p in ipairs(Players:GetPlayers()) do
-		local role = tostring(p:GetAttribute("Role") or "?")
+		local role = Guard.roleCache[p.UserId] or tostring(p:GetAttribute("Role") or "?")
 		local hex = ClientConfig.RoleColors[role] or "#FFFFFF"
-		table.insert(lines, `<font color="{hex}">{escapeRichText(p.Name)}: {escapeRichText(role)}</font>`)
+		table.insert(lines, `<font color="{hex}">{esc(p.Name)}: {esc(role)}</font>`)
 	end
-	label.Text = table.concat(lines, "\n")
+	Guard.list.Text = table.concat(lines, "\n")
 end
 
-installLocalKickGuard()
-bindRemoteListener()
+bindRemoteClient()
 ensureGui()
-refreshRoleList()
-
+refreshRoles()
 for _, p in ipairs(Players:GetPlayers()) do
-	bindOtherPlayer(p)
+	bindPlayer(p)
 end
 
-bindGuardConn("players_added", Players.PlayerAdded:Connect(function(p)
-	bindOtherPlayer(p)
+track("p_add", Players.PlayerAdded:Connect(bindPlayer))
+track("p_rem", Players.PlayerRemoving:Connect(function(p)
+	Guard.roleCache[p.UserId] = nil
+	track("p_char_" .. p.UserId, nil)
 end))
-
-bindGuardConn("players_removing", Players.PlayerRemoving:Connect(function(p)
-	Guard.playerHooks[p.UserId] = nil
-	bindGuardConn("p_char_" .. p.UserId, nil)
+track("focus_lost", UIS.WindowFocusReleased:Connect(function()
+	Guard.activeInput = nil
+	Guard.moved = false
 end))
-
-bindGuardConn("stepped_guard", RunService.Stepped:Connect(function()
-	dampSelfFling()
-end))
-
-bindGuardConn("client_watchdog", RunService.Heartbeat:Connect(function()
-	if not isCurrentSession() then
+track("stepped", RunService.Stepped:Connect(dampSelfFling))
+track("watchdog", RunService.Heartbeat:Connect(function()
+	if not isCurrent() then
 		return
 	end
 	local now = os.clock()
-
 	if now - Guard.lastRepair >= ClientConfig.RepairInterval then
 		Guard.lastRepair = now
 		ensureGui()
-		refreshRoleList()
-
+		refreshRoles()
 		local remConn = Guard.conns["rem_client"]
 		if not remConn or not remConn.Connected then
-			bindRemoteListener()
+			bindRemoteClient()
 		end
-
-		local stepConn = Guard.conns["stepped_guard"]
+		local stepConn = Guard.conns["stepped"]
 		if not stepConn or not stepConn.Connected then
-			bindGuardConn("stepped_guard", RunService.Stepped:Connect(function()
-				dampSelfFling()
-			end))
+			track("stepped", RunService.Stepped:Connect(dampSelfFling))
 		end
 	end
-
 	if now - Guard.lastScan >= ClientConfig.ScanInterval then
 		Guard.lastScan = now
 		for _, p in ipairs(Players:GetPlayers()) do
 			if p ~= player and p.Character then
-				applyNoCollideToCharacter(p.Character)
+				applyNoCollide(p.Character)
 			end
 		end
 	end
 end))
 
-sharedState.cleanup = function()
+state.cleanup = function()
 	Guard.active = false
 	Guard.activeInput = nil
 	Guard.moved = false
-
-	for _, conn in pairs(Guard.conns) do
-		if typeof(conn) == "RBXScriptConnection" then
-			pcall(function()
-				conn:Disconnect()
-			end)
+	if type(Aim.clearCache) == "function" then
+		pcall(Aim.clearCache)
+	end
+	for _, c in pairs(Guard.conns) do
+		if typeof(c) == "RBXScriptConnection" then
+			pcall(function() c:Disconnect() end)
 		end
 	end
 	table.clear(Guard.conns)
-
 	for part, prev in pairs(Guard.savedParts) do
-		if typeof(part) == "Instance" and part:IsA("BasePart") and part.Parent then
+		if part.Parent then
 			pcall(function()
 				part.CanCollide = prev.CanCollide
 				part.CanTouch = prev.CanTouch
@@ -1358,5 +1375,6 @@ sharedState.cleanup = function()
 		end
 	end
 	table.clear(Guard.savedParts)
-	table.clear(Guard.playerHooks)
+	table.clear(Guard.roleCache)
+	table.clear(Guard.eventLog)
 end
