@@ -1,1546 +1,1362 @@
+-- ============================================================================
+-- 1. ReplicatedStorage > ModuleScript "AimModule"
+-- Полный модуль прицеливания, валидации геометрии, упреждения и самодиагностики
+-- ============================================================================
+local Aim = {}
+
+Aim.Config = {
+	MaxAngle = 60,
+	MaxDistance = 500,
+	MinDistance = 0.1,
+	MaxCoord = 1e6,
+	MinDirMagnitude = 1e-4,
+	LeadFactor = 0.08,
+	MaxLeadSpeed = 160,
+	Version = 10,
+	PartPriority = {
+		"Head",
+		"HumanoidRootPart",
+		"UpperTorso",
+		"LowerTorso",
+		"Torso",
+	},
+}
+
+Aim.Defaults = {
+	MaxAngle = 60,
+	MaxDistance = 500,
+	MinDistance = 0.1,
+	MaxCoord = 1e6,
+	MinDirMagnitude = 1e-4,
+	LeadFactor = 0.08,
+	MaxLeadSpeed = 160,
+}
+
+Aim.Telemetry = {
+	Calls = 0,
+	Hits = 0,
+	Misses = 0,
+	Repairs = 0,
+	InvalidVectors = 0,
+	RaycastErrors = 0,
+	LastSelectedName = "none",
+	LastDistance = 0,
+	LastAngle = 0,
+}
+
+local function isFiniteNumber(value: any): boolean
+	return type(value) == "number"
+		and value == value
+		and value ~= math.huge
+		and value ~= -math.huge
+end
+
+local function isFiniteVector(vec: any): boolean
+	if typeof(vec) ~= "Vector3" then
+		return false
+	end
+	if not isFiniteNumber(vec.X) or not isFiniteNumber(vec.Y) or not isFiniteNumber(vec.Z) then
+		return false
+	end
+	local maxC = Aim.Defaults.MaxCoord
+	return math.abs(vec.X) <= maxC and math.abs(vec.Y) <= maxC and math.abs(vec.Z) <= maxC
+end
+
+local function sanitizeConfig()
+	local cfg = Aim.Config
+	local def = Aim.Defaults
+	local repaired = false
+
+	if type(cfg) ~= "table" then
+		Aim.Config = table.clone(def)
+		Aim.Config.PartPriority = {"Head", "HumanoidRootPart", "UpperTorso", "LowerTorso", "Torso"}
+		Aim.Telemetry.Repairs += 1
+		return
+	end
+
+	if not isFiniteNumber(cfg.MaxAngle) or cfg.MaxAngle <= 0 or cfg.MaxAngle > 180 then
+		cfg.MaxAngle = def.MaxAngle
+		repaired = true
+	end
+	if not isFiniteNumber(cfg.MaxDistance) or cfg.MaxDistance <= 1 or cfg.MaxDistance > 10000 then
+		cfg.MaxDistance = def.MaxDistance
+		repaired = true
+	end
+	if not isFiniteNumber(cfg.MinDistance) or cfg.MinDistance < 0 or cfg.MinDistance >= cfg.MaxDistance then
+		cfg.MinDistance = def.MinDistance
+		repaired = true
+	end
+	if not isFiniteNumber(cfg.MinDirMagnitude) or cfg.MinDirMagnitude <= 0 or cfg.MinDirMagnitude > 1 then
+		cfg.MinDirMagnitude = def.MinDirMagnitude
+		repaired = true
+	end
+	if not isFiniteNumber(cfg.LeadFactor) or cfg.LeadFactor < 0 or cfg.LeadFactor > 1 then
+		cfg.LeadFactor = def.LeadFactor
+		repaired = true
+	end
+	if not isFiniteNumber(cfg.MaxLeadSpeed) or cfg.MaxLeadSpeed < 0 or cfg.MaxLeadSpeed > 2000 then
+		cfg.MaxLeadSpeed = def.MaxLeadSpeed
+		repaired = true
+	end
+	if type(cfg.PartPriority) ~= "table" or #cfg.PartPriority == 0 then
+		cfg.PartPriority = {"Head", "HumanoidRootPart", "UpperTorso", "LowerTorso", "Torso"}
+		repaired = true
+	end
+
+	if repaired then
+		Aim.Telemetry.Repairs += 1
+	end
+end
+
+local function normalizeDirection(fromPos: Vector3, toPos: Vector3): (Vector3?, number)
+	if not isFiniteVector(fromPos) or not isFiniteVector(toPos) then
+		return nil, 0
+	end
+	local delta = toPos - fromPos
+	if not isFiniteVector(delta) then
+		return nil, 0
+	end
+	local mag = delta.Magnitude
+	if not isFiniteNumber(mag) or mag < Aim.Config.MinDirMagnitude then
+		return nil, 0
+	end
+	return delta / mag, mag
+end
+
+local function computeAngleDeg(dirA: Vector3, dirB: Vector3): number
+	local dot = math.clamp(dirA:Dot(dirB), -1, 1)
+	local rad = math.acos(dot)
+	local deg = math.deg(rad)
+	if not isFiniteNumber(deg) then
+		return 180
+	end
+	return deg
+end
+
+local function sanitizeIgnoreList(ignore: {Instance}?): {Instance}
+	local result: {Instance} = {}
+	if type(ignore) ~= "table" then
+		return result
+	end
+	local seen: {[Instance]: boolean} = {}
+	for _, item in ipairs(ignore) do
+		if typeof(item) == "Instance" and not seen[item] then
+			seen[item] = true
+			table.insert(result, item)
+		end
+	end
+	return result
+end
+
+local function buildRaycastParams(ignore: {Instance}?): RaycastParams
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
+	params.RespectCanCollide = false
+	params.FilterDescendantsInstances = sanitizeIgnoreList(ignore)
+	return params
+end
+
+local function getLiveHumanoid(model: Model?): Humanoid?
+	if typeof(model) ~= "Instance" or not model:IsA("Model") or not model.Parent then
+		return nil
+	end
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	if not hum or not hum.Parent then
+		return nil
+	end
+	if not isFiniteNumber(hum.Health) or hum.Health <= 0 then
+		return nil
+	end
+	return hum
+end
+
+local function clampVelocityLead(vel: Vector3): Vector3
+	if not isFiniteVector(vel) then
+		return Vector3.zero
+	end
+	local speed = vel.Magnitude
+	if not isFiniteNumber(speed) or speed <= 1e-3 then
+		return Vector3.zero
+	end
+	local maxSpeed = Aim.Config.MaxLeadSpeed
+	if speed > maxSpeed then
+		vel = (vel / speed) * maxSpeed
+	end
+	return vel * Aim.Config.LeadFactor
+end
+
+function Aim.getAimPoint(model: Model?): (BasePart?, Vector3?)
+	local hum = getLiveHumanoid(model)
+	if not hum or not model then
+		return nil, nil
+	end
+
+	for _, partName in ipairs(Aim.Config.PartPriority) do
+		local part = model:FindFirstChild(partName)
+		if part and part:IsA("BasePart") and part:IsDescendantOf(model) and isFiniteVector(part.Position) then
+			local lead = clampVelocityLead(part.AssemblyLinearVelocity)
+			local aimPos = part.Position + lead
+			if isFiniteVector(aimPos) then
+				return part, aimPos
+			end
+			return part, part.Position
+		end
+	end
+
+	if model.PrimaryPart and model.PrimaryPart:IsA("BasePart") and isFiniteVector(model.PrimaryPart.Position) then
+		local lead = clampVelocityLead(model.PrimaryPart.AssemblyLinearVelocity)
+		return model.PrimaryPart, model.PrimaryPart.Position + lead
+	end
+
+	return nil, nil
+end
+
+local function evaluatePartCandidate(
+	model: Model,
+	part: BasePart,
+	aimPos: Vector3,
+	origin: Vector3,
+	lookDir: Vector3,
+	params: RaycastParams,
+	ignoreRaycast: boolean?,
+	bestScore: number
+): (boolean, number, number)
+	local dir, dist = normalizeDirection(origin, aimPos)
+	if not dir then
+		return false, bestScore, 0
+	end
+	if dist < Aim.Config.MinDistance or dist > Aim.Config.MaxDistance then
+		return false, bestScore, dist
+	end
+
+	local angle = computeAngleDeg(lookDir, dir)
+	local score = if ignoreRaycast
+		then dist
+		else (angle / Aim.Config.MaxAngle) + (dist / Aim.Config.MaxDistance)
+
+	if not ignoreRaycast then
+		if angle > Aim.Config.MaxAngle or score >= bestScore then
+			return false, bestScore, angle
+		end
+		local ok, rayResult = pcall(function()
+			return workspace:Raycast(origin, aimPos - origin, params)
+		end)
+		if not ok then
+			Aim.Telemetry.RaycastErrors += 1
+			return false, bestScore, angle
+		end
+		if not rayResult or not rayResult.Instance or not rayResult.Instance:IsDescendantOf(model) then
+			return false, bestScore, angle
+		end
+		return true, score, angle
+	end
+
+	if score < bestScore then
+		return true, score, angle
+	end
+	return false, bestScore, angle
+end
+
+function Aim.select(
+	origin: Vector3,
+	look: Vector3,
+	targets: {Instance}?,
+	ignore: {Instance}?,
+	ignoreRaycast: boolean?
+): (Model?, BasePart?)
+	sanitizeConfig()
+	Aim.Telemetry.Calls += 1
+
+	if not isFiniteVector(origin) or not isFiniteVector(look) then
+		Aim.Telemetry.InvalidVectors += 1
+		Aim.Telemetry.Misses += 1
+		return nil, nil
+	end
+
+	local lookDir, lookMag = normalizeDirection(Vector3.zero, look)
+	if not lookDir or lookMag < Aim.Config.MinDirMagnitude then
+		Aim.Telemetry.InvalidVectors += 1
+		Aim.Telemetry.Misses += 1
+		return nil, nil
+	end
+
+	if type(targets) ~= "table" or #targets == 0 then
+		Aim.Telemetry.Misses += 1
+		return nil, nil
+	end
+
+	local params = buildRaycastParams(ignore)
+	local bestModel: Model? = nil
+	local bestPart: BasePart? = nil
+	local bestScore = math.huge
+	local bestDist = 0
+	local bestAngle = 0
+
+	local visited: {[Model]: boolean} = {}
+	for _, candidate in ipairs(targets) do
+		if typeof(candidate) ~= "Instance" then
+			continue
+		end
+		local model: Model? = if candidate:IsA("Model")
+			then candidate
+			else candidate:FindFirstAncestorOfClass("Model")
+		if not model or visited[model] then
+			continue
+		end
+		visited[model] = true
+
+		local part, aimPos = Aim.getAimPoint(model)
+		if not part or not aimPos then
+			continue
+		end
+
+		local matched, newScore, metric = evaluatePartCandidate(
+			model,
+			part,
+			aimPos,
+			origin,
+			lookDir,
+			params,
+			ignoreRaycast,
+			bestScore
+		)
+		if matched then
+			bestModel = model
+			bestPart = part
+			bestScore = newScore
+			bestDist = (aimPos - origin).Magnitude
+			bestAngle = metric
+		end
+	end
+
+	if bestModel and bestPart then
+		Aim.Telemetry.Hits += 1
+		Aim.Telemetry.LastSelectedName = bestModel.Name
+		Aim.Telemetry.LastDistance = bestDist
+		Aim.Telemetry.LastAngle = bestAngle
+		return bestModel, bestPart
+	end
+
+	Aim.Telemetry.Misses += 1
+	return nil, nil
+end
+
+function Aim.selectClosestToPoint(point: Vector3, targets: {Instance}?, maxRadius: number?): (Model?, BasePart?)
+	sanitizeConfig()
+	if not isFiniteVector(point) or type(targets) ~= "table" then
+		return nil, nil
+	end
+	local radius = if isFiniteNumber(maxRadius) and maxRadius > 0 then maxRadius else Aim.Config.MaxDistance
+	local bestModel: Model? = nil
+	local bestPart: BasePart? = nil
+	local bestDist = radius
+
+	for _, candidate in ipairs(targets) do
+		if typeof(candidate) ~= "Instance" or not candidate:IsA("Model") then
+			continue
+		end
+		local part, aimPos = Aim.getAimPoint(candidate)
+		if not part or not aimPos then
+			continue
+		end
+		local dist = (aimPos - point).Magnitude
+		if isFiniteNumber(dist) and dist <= bestDist then
+			bestDist = dist
+			bestModel = candidate
+			bestPart = part
+		end
+	end
+
+	return bestModel, bestPart
+end
+
+function Aim.repair(): boolean
+	sanitizeConfig()
+	return true
+end
+
+function Aim.getTelemetry()
+	return table.clone(Aim.Telemetry)
+end
+
+return Aim
+
+-- ============================================================================
+-- 2. ServerScriptService > Script "RangeServer"
+-- Сервер полигона: роли, GunDrop с защитой от гонки, точный ShootMurder, Watchdog
+-- ============================================================================
 local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local Workspace = game:GetService("Workspace")
-local CoreGui = game:GetService("CoreGui")
 
-local ENV = (type(getgenv) == "function" and getgenv()) or _G
+local AimModuleInstance = RS:WaitForChild("AimModule")
+local Aim = require(AimModuleInstance)
 
-local function safeCall(tag, fn, ...)
+local ServerConfig = {
+	Roles = {"Innocent", "Murderer", "Sheriff"},
+	PickupSize = Vector3.new(10, 8, 10),
+	DropPosition = Vector3.new(10, 3, -10),
+	NpcSpawnPosition = Vector3.new(0, 5, -30),
+	ShotCooldown = 0.25,
+	DamageAmount = 1000,
+	WatchdogInterval = 1.0,
+	DropStaleTimeout = 45,
+	MaxAuditLog = 64,
+}
+
+local State = {
+	Remote = nil :: RemoteEvent?,
+	Targets = nil :: Folder?,
+	Drop = nil :: Part?,
+	DropCreatedAt = 0,
+	JoinedCount = 0,
+	NpcRespawnLock = false,
+	WatchdogRepairs = 0,
+	LastShotByPlayer = {} :: {[Player]: number},
+	AuditLog = {} :: {{t: number, event: string, detail: string}},
+	Connections = {} :: {[string]: RBXScriptConnection},
+	Functions = {} :: {[string]: (...any) -> ...any},
+	Health = {} :: {[string]: {fails: number, ok: number, lastErr: string}},
+}
+
+local function pushAudit(eventName: string, detail: string)
+	table.insert(State.AuditLog, {
+		t = os.clock(),
+		event = eventName,
+		detail = detail,
+	})
+	if #State.AuditLog > ServerConfig.MaxAuditLog then
+		table.remove(State.AuditLog, 1)
+	end
+end
+
+local function registerFn(name: string, fn: (...any) -> ...any)
+	State.Functions[name] = fn
+	State.Health[name] = State.Health[name] or {fails = 0, ok = 0, lastErr = ""}
+end
+
+local function callFn(name: string, ...: any): (boolean, any)
+	local fn = State.Functions[name]
 	if type(fn) ~= "function" then
 		return false, nil
 	end
-	local results = table.pack(pcall(fn, ...))
-	local ok = results[1]
+	local ok, res = pcall(fn, ...)
+	local h = State.Health[name]
 	if not ok then
-		ENV.Synt4xErr0r_Errors = (ENV.Synt4xErr0r_Errors or 0) + 1
-		ENV.Synt4xErr0r_LastError = tostring(tag) .. ": " .. tostring(results[2])
+		if h then
+			h.fails += 1
+			h.lastErr = tostring(res)
+		end
+		pushAudit("fn_fail", name .. ": " .. tostring(res))
 		return false, nil
 	end
-	return true, table.unpack(results, 2, results.n)
+	if h then
+		h.ok += 1
+	end
+	return true, res
 end
 
-local function isValidInstance(inst)
-	if typeof(inst) ~= "Instance" then
+local function bindConn(key: string, conn: RBXScriptConnection?)
+	local old = State.Connections[key]
+	if old and typeof(old) == "RBXScriptConnection" then
+		pcall(function()
+			old:Disconnect()
+		end)
+	end
+	if conn then
+		State.Connections[key] = conn
+	else
+		State.Connections[key] = nil
+	end
+end
+
+local function isFinite(n: any): boolean
+	return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
+end
+
+local function isUnitVector(v: any): boolean
+	if typeof(v) ~= "Vector3" then
 		return false
 	end
-	local ok, parent = pcall(function()
-		return inst.Parent
-	end)
-	return ok and parent ~= nil
+	if not isFinite(v.X) or not isFinite(v.Y) or not isFinite(v.Z) then
+		return false
+	end
+	local mag = v.Magnitude
+	if not isFinite(mag) or mag < 0.01 then
+		return false
+	end
+	return math.abs(mag - 1) <= 0.05
 end
 
-local function ensureNamecallDispatcher()
-	if ENV.Synt4xErr0r_NamecallInstalled then
-		return
-	end
-	if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then
-		return
-	end
-	local ok = safeCall("NamecallDispatcher", function()
-		local oldNamecall
-		oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-			local method = getnamecallmethod()
-			local lp = Players.LocalPlayer
-			if lp and self == lp and (method == "Kick" or method == "kick") then
-				ENV.Synt4xErr0r_KickCount = (ENV.Synt4xErr0r_KickCount or 0) + 1
-				ENV.Synt4xErr0r_LastKick = os.clock()
-				if ENV.Synt4xErr0r_KickCount > 1 then
-					return nil
-				end
-			end
-
-			local ag = ENV.AutoGrabGun
-			if ag and not ag.inHook and ag.enabled and method == "FireServer" and typeof(self) == "Instance" and self:IsA("RemoteEvent") then
-				local target = ag.remotes and ag.remotes[self]
-				local allowed = isValidInstance(target)
-				if not allowed and type(ag.lowerMatch) == "function" and type(ag.REMOTE_KEYWORDS) == "table" then
-					if ag.lowerMatch(self.Name, ag.REMOTE_KEYWORDS) then
-						for cand in pairs(ag.cache) do
-							if isValidInstance(cand) and (self == cand or self:IsDescendantOf(cand)) then
-								target = cand
-								allowed = true
-								break
-							end
-						end
-					end
-				end
-				if allowed then
-					ag.inHook = true
-					local argc = select("#", ...)
-					if argc == 0 then
-						ag.inHook = false
-						return oldNamecall(self)
-					end
-					local args = table.pack(...)
-					local changed = false
-					for i = 1, argc do
-						local a = args[i]
-						if typeof(a) == "Instance" and a ~= target and isValidInstance(a) and a:IsDescendantOf(target) then
-							args[i] = target
-							changed = true
-						end
-					end
-					local res
-					if changed then
-						res = table.pack(oldNamecall(self, table.unpack(args, 1, argc)))
-					else
-						res = table.pack(oldNamecall(self, ...))
-					end
-					ag.inHook = false
-					return table.unpack(res, 1, res.n)
-				end
-			end
-
-			return oldNamecall(self, ...)
-		end)
-		ENV.Synt4xErr0r_GuardNamecall = oldNamecall
-		ENV.Synt4xErr0r_NamecallInstalled = true
-	end)
-	if not ok then
-		ENV.Synt4xErr0r_NamecallInstalled = false
-	end
-end
-
-local function setupClientGuards(player)
-	if not player or ENV.Synt4xErr0r_GuardsInstalled then
-		return
-	end
-	ENV.Synt4xErr0r_GuardsInstalled = true
-	ENV.Synt4xErr0r_KickCount = ENV.Synt4xErr0r_KickCount or 0
-
-	safeCall("AntiAFK", function()
-		if ENV.Synt4xErr0r_IdledConn then
-			pcall(function() ENV.Synt4xErr0r_IdledConn:Disconnect() end)
-		end
-		ENV.Synt4xErr0r_IdledConn = player.Idled:Connect(function()
-			safeCall("VirtualUser", function()
-				local vu = game:GetService("VirtualUser")
-				vu:CaptureController()
-				vu:ClickButton2(Vector2.new())
-			end)
-		end)
-	end)
-
-	ensureNamecallDispatcher()
-
-	if type(hookfunction) == "function" and player.Kick then
-		safeCall("HookFuncKick", function()
-			local oldKick
-			oldKick = hookfunction(player.Kick, function(self, ...)
-				if self == player then
-					ENV.Synt4xErr0r_KickCount += 1
-					ENV.Synt4xErr0r_LastKick = os.clock()
-					if ENV.Synt4xErr0r_KickCount > 1 then
-						return nil
-					end
-				end
-				return oldKick(self, ...)
-			end)
-			ENV.Synt4xErr0r_GuardKickFn = oldKick
-		end)
-	end
-end
-
-local function setupMainMM2()
-	local player = Players.LocalPlayer
-	if not player then return end
-
-	setupClientGuards(player)
-
-	local ROLE_NAMES = {
-		Murderer = "Мардер",
-		Sheriff = "Шериф",
-		Innocent = "Мирный",
-	}
-
-	local CONFIG = {
-		Radius = 460,
-		SafeDistance = 0.5,
-		Cooldown = 0.22,
-		SnapWindow = 0.42,
-		FireTimeout = 0.20,
-		MaxLead = 0.28,
-		MaxSpreadOffset = 1.6,
-		AimLerp = 0.94,
-		MaxAngleDeg = 2.0,
-		TargetMurdererOnly = true,
-		RevealTime = 5,
-		DragThreshold = 14,
-		UpdateInterval = 0.45,
-		DropScanInterval = 2.0,
-		ButtonSize = 56,
-		PanelPos = UDim2.new(0, 4, 0, 4),
-		PanelSize = UDim2.fromOffset(154, 138),
-	}
-
-	ENV.Synt4xErr0r_MainSession = (ENV.Synt4xErr0r_MainSession or 0) + 1
-	local sessionId = ENV.Synt4xErr0r_MainSession
-
-	if type(ENV.Synt4xErr0r_MainConns) == "table" then
-		for _, conn in ipairs(ENV.Synt4xErr0r_MainConns) do
-			safeCall("DisconnectOldMain", function() conn:Disconnect() end)
-		end
-	end
-	local conns = {}
-	ENV.Synt4xErr0r_MainConns = conns
-
-	local function isAliveSession()
-		return ENV.Synt4xErr0r_MainSession == sessionId
-	end
-
-	local function getGuiParent()
-		local parent
-		safeCall("gethui", function()
-			if gethui then
-				parent = gethui()
-			end
-		end)
-		if not parent then
-			parent = player:WaitForChild("PlayerGui", 5)
-		end
-		return parent
-	end
-
-	local guiParent = getGuiParent()
-	if not guiParent then return end
-
-	for _, name in ipairs({ "ShotButtonGui", "Synt4xErr0r_MM2_Gui" }) do
-		local old = guiParent:FindFirstChild(name)
-		if old then
-			safeCall("DestroyOldGui", function() old:Destroy() end)
-		end
-	end
-
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "Synt4xErr0r_MM2_Gui"
-	gui.IgnoreGuiInset = true
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 999
-	gui.Parent = guiParent
-	ENV.Synt4xErr0r_MainGui = gui
-
-	local revealLabel = Instance.new("TextLabel")
-	revealLabel.Name = "RevealBanner"
-	revealLabel.AnchorPoint = Vector2.new(0.5, 0)
-	revealLabel.Position = UDim2.new(0.5, 0, 0, 6)
-	revealLabel.Size = UDim2.fromOffset(230, 28)
-	revealLabel.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
-	revealLabel.BackgroundTransparency = 0.35
-	revealLabel.TextColor3 = Color3.fromRGB(255, 95, 95)
-	revealLabel.TextStrokeTransparency = 0.35
-	revealLabel.Font = Enum.Font.GothamBold
-	revealLabel.TextSize = 14
-	revealLabel.Text = ""
-	revealLabel.Parent = gui
-	Instance.new("UICorner", revealLabel).CornerRadius = UDim.new(0, 7)
-
-	local rolesPanel = Instance.new("Frame")
-	rolesPanel.Name = "RolesPanel"
-	rolesPanel.Position = CONFIG.PanelPos
-	rolesPanel.Size = CONFIG.PanelSize
-	rolesPanel.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
-	rolesPanel.BackgroundTransparency = 0.45
-	rolesPanel.BorderSizePixel = 0
-	rolesPanel.Parent = gui
-	Instance.new("UICorner", rolesPanel).CornerRadius = UDim.new(0, 7)
-
-	local panelStroke = Instance.new("UIStroke")
-	panelStroke.Color = Color3.fromRGB(255, 255, 255)
-	panelStroke.Transparency = 0.75
-	panelStroke.Thickness = 1
-	panelStroke.Parent = rolesPanel
-
-	local rolesLabel = Instance.new("TextLabel")
-	rolesLabel.Size = UDim2.new(1, -10, 1, -8)
-	rolesLabel.Position = UDim2.fromOffset(5, 4)
-	rolesLabel.BackgroundTransparency = 1
-	rolesLabel.TextColor3 = Color3.new(1, 1, 1)
-	rolesLabel.TextStrokeTransparency = 0.4
-	rolesLabel.Font = Enum.Font.GothamMedium
-	rolesLabel.TextSize = 10
-	rolesLabel.TextXAlignment = Enum.TextXAlignment.Left
-	rolesLabel.TextYAlignment = Enum.TextYAlignment.Top
-	rolesLabel.TextWrapped = true
-	rolesLabel.RichText = true
-	rolesLabel.Text = "Сканирую..."
-	rolesLabel.Parent = rolesPanel
-
-	local button = Instance.new("TextButton")
-	button.Name = "ShootButton"
-	button.Size = UDim2.fromOffset(CONFIG.ButtonSize, CONFIG.ButtonSize)
-	button.AnchorPoint = Vector2.new(0.5, 0.5)
-	button.Position = UDim2.fromScale(0.84, 0.58)
-	button.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
-	button.BackgroundTransparency = 0.25
-	button.Text = "●"
-	button.TextColor3 = Color3.fromRGB(255, 255, 255)
-	button.Font = Enum.Font.GothamBold
-	button.TextSize = 20
-	button.Active = true
-	button.AutoButtonColor = false
-	button.ZIndex = 10
-	button.Parent = gui
-	Instance.new("UICorner", button).CornerRadius = UDim.new(1, 0)
-
-	local btnStroke = Instance.new("UIStroke")
-	btnStroke.Color = Color3.fromRGB(255, 90, 90)
-	btnStroke.Thickness = 2
-	btnStroke.Parent = button
-
-	local function formatRoleRich(role, tag, deadTag)
-		local label = ROLE_NAMES[role] or "Мирный"
-		local text = label .. (tag or "") .. (deadTag or "")
-		if role == "Murderer" then
-			return '<font color="#ff4d4d">' .. text .. "</font>"
-		elseif role == "Sheriff" then
-			return '<font color="#4da6ff">' .. text .. "</font>"
-		end
-		return text
-	end
-
-	local function classifyToolName(toolName)
-		local n = string.lower(tostring(toolName or ""))
-		if n == "knife" or string.find(n, "knife", 1, true) or string.find(n, "blade", 1, true) or string.find(n, "dagger", 1, true) then
-			return "Knife"
-		end
-		if n == "gun" or n == "revolver" or n == "pistol"
-			or string.find(n, "gun", 1, true)
-			or string.find(n, "revolver", 1, true)
-			or string.find(n, "pistol", 1, true) then
-			return "Gun"
-		end
+local function getLiveHumanoid(char: Model?): Humanoid?
+	if typeof(char) ~= "Instance" or not char:IsA("Model") or not char.Parent then
 		return nil
 	end
-
-	local function scanPlayer(plr)
-		local hasKnife = false
-		local gunTool = nil
-		local char = plr and plr.Character
-		local backpack = plr and plr:FindFirstChildOfClass("Backpack")
-
-		for _, container in ipairs({ char, backpack }) do
-			if isValidInstance(container) then
-				for _, item in ipairs(container:GetChildren()) do
-					if item:IsA("Tool") then
-						local kind = classifyToolName(item.Name)
-						if kind == "Knife" then
-							hasKnife = true
-						elseif kind == "Gun" and not gunTool then
-							gunTool = item
-						end
-					end
-				end
-			end
-		end
-
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		local root = char and char:FindFirstChild("HumanoidRootPart")
-		local alive = hum ~= nil and hum.Health > 0 and isValidInstance(root)
-
-		local role = "Innocent"
-		if hasKnife then
-			role = "Murderer"
-		elseif gunTool then
-			role = "Sheriff"
-		end
-
-		return role, gunTool, hasKnife, alive
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not hum or not hum.Parent then
+		return nil
 	end
-
-	local function getGunStats(gun)
-		local cooldown = CONFIG.Cooldown
-		local ammo = nil
-		local hasReload = false
-		if not isValidInstance(gun) then
-			return cooldown, ammo, hasReload
-		end
-		for _, d in ipairs(gun:GetDescendants()) do
-			local lname = string.lower(d.Name)
-			if d:IsA("ValueBase") then
-				local val = nil
-				pcall(function() val = d.Value end)
-				if lname == "firerate" or lname == "fire_rate" then
-					if type(val) == "number" and val > 0 then
-						cooldown = math.max(cooldown, val > 2 and (1 / val) or val)
-					end
-				elseif lname == "cooldown" then
-					if type(val) == "number" and val > 0 then
-						cooldown = math.max(cooldown, val)
-					end
-				elseif lname == "ammo" then
-					if type(val) == "number" then
-						ammo = val
-					end
-				elseif string.find(lname, "reload", 1, true) then
-					hasReload = true
-				end
-			elseif string.find(lname, "reload", 1, true) then
-				hasReload = true
-			end
-		end
-		return cooldown, ammo, hasReload
+	if not isFinite(hum.Health) or hum.Health <= 0 then
+		return nil
 	end
+	return hum
+end
 
-	local lastDropCheck = 0
-	local cachedDropState = false
-	local function hasDroppedGun()
-		local now = os.clock()
-		if now - lastDropCheck < CONFIG.DropScanInterval then
-			return cachedDropState
-		end
-		lastDropCheck = now
-		local found = false
-		safeCall("DropScan", function()
-			if Workspace:FindFirstChild("GunDrop", true) then
-				found = true
-			end
-		end)
-		cachedDropState = found
-		return found
+local function ensureRemote(): RemoteEvent
+	local current = State.Remote
+	if current and current.Parent == RS and current:IsA("RemoteEvent") then
+		return current
 	end
-
-	local rayParams = RaycastParams.new()
-	rayParams.FilterType = Enum.RaycastFilterType.Exclude
-	rayParams.IgnoreWater = true
-
-	local function isBlockingHit(hit)
-		if not isValidInstance(hit) then return false end
-		if hit:IsA("Terrain") then return true end
-		local canCollide, transparency = true, 0
+	local existing = RS:FindFirstChild("RangeShoot")
+	if existing and existing:IsA("RemoteEvent") then
+		State.Remote = existing
+		return existing
+	end
+	if existing then
 		pcall(function()
-			canCollide = hit.CanCollide
-			transparency = hit.Transparency
+			existing:Destroy()
 		end)
-		return canCollide and transparency < 0.9
 	end
+	local created = Instance.new("RemoteEvent")
+	created.Name = "RangeShoot"
+	created.Parent = RS
+	State.Remote = created
+	State.WatchdogRepairs += 1
+	pushAudit("repair_remote", "RangeShoot recreated")
+	return created
+end
 
-	local function hasClearShot(origin, targetPos, myChar, targetModel)
-		if not origin or not targetPos then return false end
-		local delta = targetPos - origin
-		local dist = delta.Magnitude
-		if dist < 0.05 then return true end
-		local exclude = { myChar }
-		for _ = 1, 6 do
-			rayParams.FilterDescendantsInstances = exclude
-			local ok, result = safeCall("Raycast", Workspace.Raycast, Workspace, origin, delta, rayParams)
-			if not ok or not result then
-				return true
-			end
-			local hit = result.Instance
-			if not isValidInstance(hit) then
-				return true
-			end
-			if targetModel and hit:IsDescendantOf(targetModel) then
-				return true
-			end
-			if isBlockingHit(hit) then
-				return false
-			end
-			table.insert(exclude, hit)
-		end
-		return true
+local function ensureTargetsFolder(): Folder
+	local current = State.Targets
+	if current and current.Parent == workspace and current:IsA("Folder") then
+		return current
 	end
-
-	local function hasForceField(model)
-		return isValidInstance(model) and model:FindFirstChildOfClass("ForceField") ~= nil
+	local existing = workspace:FindFirstChild("Targets")
+	if existing and existing:IsA("Folder") then
+		State.Targets = existing
+		return existing
 	end
+	if existing then
+		pcall(function()
+			existing:Destroy()
+		end)
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "Targets"
+	folder.Parent = workspace
+	State.Targets = folder
+	State.WatchdogRepairs += 1
+	pushAudit("repair_targets", "Targets folder recreated")
+	return folder
+end
 
-	local cachedTarget = nil
-	local cachedTargetClock = -1
+local function createDummyModel(position: Vector3): Model
+	local model = Instance.new("Model")
+	model.Name = "Dummy"
 
-	local function getTargetData(forceRefresh)
-		local now = os.clock()
-		if not forceRefresh and (now - cachedTargetClock) < 0.016 then
-			return cachedTarget
-		end
-		cachedTargetClock = now
+	local root = Instance.new("Part")
+	root.Name = "HumanoidRootPart"
+	root.Size = Vector3.new(2, 2, 1)
+	root.Position = position
+	root.Parent = model
 
-		local myChar = player.Character
-		if not isValidInstance(myChar) then
-			cachedTarget = nil
-			return nil
-		end
-		local myHum = myChar:FindFirstChildOfClass("Humanoid")
-		if not myHum or myHum.Health <= 0 or hasForceField(myChar) then
-			cachedTarget = nil
-			return nil
-		end
-		local myRoot = myChar:FindFirstChild("HumanoidRootPart")
-		local myHead = myChar:FindFirstChild("Head")
-		local origin = (isValidInstance(myHead) and myHead.Position)
-			or (isValidInstance(myRoot) and myRoot.Position)
-		if not origin then
-			cachedTarget = nil
-			return nil
-		end
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(1.2, 1.2, 1.2)
+	head.Position = position + Vector3.new(0, 1.6, 0)
+	head.Massless = true
+	head.CanCollide = false
+	head.Parent = model
 
-		local cam = Workspace.CurrentCamera
-		local camCF = cam and cam.CFrame
-		local camPos = camCF and camCF.Position or origin
-		local camLook = camCF and camCF.LookVector
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = root
+	weld.Part1 = head
+	weld.Parent = root
 
-		local bestMurdererClear, bestScoreMC = nil, math.huge
-		local bestMurdererAny, bestScoreMA = nil, math.huge
-		local bestFallbackClear, bestScoreFC = nil, math.huge
+	local hum = Instance.new("Humanoid")
+	hum.RequiresNeck = false
+	hum.HipHeight = 2
+	hum.RigType = Enum.HumanoidRigType.R15
+	hum.UseJumpPower = true
+	hum.JumpPower = 50
+	hum.Parent = model
 
-		for _, other in ipairs(Players:GetPlayers()) do
-			if other ~= player then
-				local role, _, _, alive = scanPlayer(other)
-				local model = other.Character
-				if alive and isValidInstance(model) and Players:GetPlayerFromCharacter(model) == other and not hasForceField(model) then
-					local hum = model:FindFirstChildOfClass("Humanoid")
-					local head = model:FindFirstChild("Head")
-					local root = model:FindFirstChild("HumanoidRootPart")
-					if hum and hum.Health > 0 and isValidInstance(root) then
-						local aimPart = isValidInstance(head) and head or root
-						local dist = (aimPart.Position - origin).Magnitude
-						if dist >= CONFIG.SafeDistance and dist <= CONFIG.Radius then
-							local toTarget = aimPart.Position - camPos
-							local angle = 0
-							if camLook and toTarget.Magnitude > 0.001 then
-								angle = math.acos(math.clamp(camLook:Dot(toTarget.Unit), -1, 1))
-							end
-							local clear = hasClearShot(origin, aimPart.Position, myChar, model)
-							local score = angle * 130 + dist * 0.12
-							local entry = {
-								player = other,
-								model = model,
-								hum = hum,
-								root = root,
-								head = isValidInstance(head) and head or root,
-								part = aimPart,
-								origin = origin,
-								dist = dist,
-								clear = clear,
-								role = role,
-							}
-							if role == "Murderer" then
-								if clear and score < bestScoreMC then
-									bestScoreMC, bestMurdererClear = score, entry
-								elseif score < bestScoreMA then
-									bestScoreMA, bestMurdererAny = score, entry
-								end
-							elseif not CONFIG.TargetMurdererOnly and clear and score < bestScoreFC then
-								bestScoreFC, bestFallbackClear = score, entry
-							end
-						end
-					end
+	model.PrimaryPart = root
+	pcall(function()
+		root:SetNetworkOwner(nil)
+	end)
+
+	return model
+end
+
+local function spawnNpc()
+	if State.NpcRespawnLock then
+		return
+	end
+	State.NpcRespawnLock = true
+
+	local ok, err = pcall(function()
+		local folder = ensureTargetsFolder()
+		local model = createDummyModel(ServerConfig.NpcSpawnPosition)
+		model.Parent = folder
+
+		local hum = model:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum.Died:Once(function()
+				task.wait(2)
+				if model.Parent then
+					pcall(function()
+						model:Destroy()
+					end)
 				end
-			end
-		end
+				callFn("spawnNpc")
+			end)
 
-		local chosen = bestMurdererClear or bestMurdererAny or bestFallbackClear
-		cachedTarget = chosen
-		return chosen
-	end
-
-	local function getLeadSeconds(dist)
-		local pingMs = 0
-		pcall(function()
-			local stats = game:GetService("Stats")
-			local net = stats and stats:FindFirstChild("Network")
-			local item = net and net:FindFirstChild("ServerStatsItem")
-			local dataPing = item and item:FindFirstChild("Data Ping")
-			if dataPing and type(dataPing.GetValue) == "function" then
-				pingMs = tonumber(dataPing:GetValue()) or 0
-			end
-		end)
-		local travel = math.clamp((dist or 0) / 360, 0, 0.12)
-		return math.clamp((pingMs / 1000) + 0.03 + travel, 0.03, CONFIG.MaxLead)
-	end
-
-	local function computeAimPoint(target)
-		if not target or not isValidInstance(target.root) or not isValidInstance(target.part) then
-			return nil
-		end
-		local center = isValidInstance(target.head) and target.head.Position or target.part.Position
-		local vel = Vector3.zero
-		pcall(function()
-			vel = target.root.AssemblyLinearVelocity
-		end)
-		if vel.Magnitude > 100 then
-			vel = vel.Unit * 100
-		end
-		local lead = getLeadSeconds(target.dist)
-		local candidate = center + vel * lead
-		local offset = candidate - center
-		if offset.Magnitude > CONFIG.MaxSpreadOffset then
-			candidate = center + offset.Unit * CONFIG.MaxSpreadOffset
-		end
-		local myChar = player.Character
-		if hasClearShot(target.origin, candidate, myChar, target.model) then
-			return candidate
-		end
-		if hasClearShot(target.origin, center, myChar, target.model) then
-			return center
-		end
-		return target.clear and center or nil
-	end
-
-	local lastShot = -math.huge
-	local shooting = false
-	local activeShotConn
-	local savedCameraType
-
-	local function restoreCameraType()
-		local cam = Workspace.CurrentCamera
-		if cam and savedCameraType and cam.CameraType ~= savedCameraType then
-			pcall(function()
-				cam.CameraType = savedCameraType
+			task.spawn(function()
+				while model.Parent and hum.Parent and hum.Health > 0 do
+					pcall(function()
+						hum.Jump = true
+					end)
+					task.wait(0.7)
+				end
 			end)
 		end
-		savedCameraType = nil
+	end)
+
+	State.NpcRespawnLock = false
+	if not ok then
+		pushAudit("spawn_npc_err", tostring(err))
 	end
+end
 
-	local function stopShotSession()
-		if activeShotConn then
-			safeCall("StopShotConn", function() activeShotConn:Disconnect() end)
-			activeShotConn = nil
-		end
-		restoreCameraType()
+local function giveGun(player: Player)
+	if not player or not player.Parent then
+		return
 	end
-
-	local function ensureEquipped(char, hum, gun)
-		if not isValidInstance(char) or not hum or hum.Health <= 0 or not isValidInstance(gun) then
-			return nil
-		end
-		if gun.Parent == char then
-			return gun
-		end
-		for _ = 1, 3 do
-			pcall(function() hum:EquipTool(gun) end)
-			task.wait(0.025)
-			if gun.Parent == char then
-				return gun
-			end
-		end
-		local equipped = char:FindFirstChildOfClass("Tool")
-		return isValidInstance(equipped) and equipped or nil
+	local char = player.Character
+	local hum = getLiveHumanoid(char)
+	if not hum or not char then
+		return
 	end
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	local gun = char:FindFirstChild("Pistol") or (backpack and backpack:FindFirstChild("Pistol"))
+	if not gun then
+		local tool = Instance.new("Tool")
+		tool.Name = "Pistol"
+		tool.RequiresHandle = true
 
-	local function executeShot(gun)
-		if not isValidInstance(gun) then return false end
-		local okActivate = false
-		if type(gun.Activate) == "function" then
-			okActivate = pcall(gun.Activate, gun)
-		end
+		local handle = Instance.new("Part")
+		handle.Name = "Handle"
+		handle.Size = Vector3.new(0.3, 0.6, 1.4)
+		handle.Parent = tool
 
-		local okInput = false
+		tool.Parent = backpack or char
+		gun = tool
+	end
+	pcall(function()
+		hum:EquipTool(gun)
+	end)
+end
+
+local function clearDrop()
+	local current = State.Drop
+	State.Drop = nil
+	State.DropCreatedAt = 0
+	if current and current.Parent then
 		pcall(function()
-			local vu = game:GetService("VirtualUser")
-			vu:CaptureController()
-			vu:ClickButton1(Vector2.new())
-			okInput = true
+			current:Destroy()
 		end)
-
-		return okActivate or okInput
 	end
+end
 
-	local function shootMurder()
-		if not isAliveSession() or shooting then return end
-		local myChar = player.Character
-		local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-		local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-		if not isValidInstance(myChar) or not myHum or myHum.Health <= 0 or not isValidInstance(myRoot) then return end
+local function dropGun(position: Vector3)
+	if State.Drop and State.Drop.Parent then
+		return
+	end
+	clearDrop()
 
-		local _, gun = scanPlayer(player)
-		if not isValidInstance(gun) then return end
+	local part = Instance.new("Part")
+	part.Name = "GunDrop"
+	part.Size = ServerConfig.PickupSize
+	part.Position = position
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.Transparency = 0.7
+	part.Color = Color3.fromRGB(48, 128, 255)
+	part:SetAttribute("Claimed", false)
+	part.Parent = workspace
 
-		local gunCooldown, ammo, hasReload = getGunStats(gun)
-		if ammo == 0 and hasReload then return end
-		if os.clock() - lastShot < gunCooldown then return end
+	State.Drop = part
+	State.DropCreatedAt = os.clock()
 
-		local initialTarget = getTargetData(true)
-		if not initialTarget or (CONFIG.TargetMurdererOnly and initialTarget.role ~= "Murderer") then
+	part.Touched:Connect(function(hit)
+		if State.Drop ~= part or not part.Parent then
+			return
+		end
+		if part:GetAttribute("Claimed") == true then
+			return
+		end
+		if not hit or not hit.Parent then
+			return
+		end
+		local charModel = if hit.Parent:IsA("Model")
+			then hit.Parent
+			else hit.Parent:FindFirstAncestorOfClass("Model")
+		if not charModel then
+			return
+		end
+		local p = Players:GetPlayerFromCharacter(charModel)
+		local hum = getLiveHumanoid(charModel)
+		if not p or not hum then
+			return
+		end
+		if workspace:GetAttribute("RoundActive") ~= true then
+			return
+		end
+		if p:GetAttribute("Role") ~= "Innocent" then
 			return
 		end
 
-		shooting = true
-		btnStroke.Color = Color3.fromRGB(255, 220, 80)
-
-		safeCall("ShootMurderSeq", function()
-			stopShotSession()
-
-			local equippedGun = ensureEquipped(myChar, myHum, gun)
-			if not equippedGun then return end
-
-			local cam = Workspace.CurrentCamera
-			if cam and cam.CameraType == Enum.CameraType.Scriptable then
-				savedCameraType = cam.CameraType
-			end
-
-			local startClock = os.clock()
-			local fired = false
-			local done = false
-
-			activeShotConn = RunService.RenderStepped:Connect(function()
-				safeCall("ShootMurderTick", function()
-					if done or not isAliveSession() then return end
-					local now = os.clock()
-					local elapsed = now - startClock
-					local curChar = player.Character
-					local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
-					if not isValidInstance(curChar) or not curHum or curHum.Health <= 0 then
-						done = true
-						return
-					end
-					if elapsed > CONFIG.SnapWindow then
-						done = true
-						return
-					end
-
-					local activeGun = (isValidInstance(equippedGun) and equippedGun.Parent == curChar and equippedGun)
-						or curChar:FindFirstChildOfClass("Tool")
-					if not isValidInstance(activeGun) then
-						done = true
-						return
-					end
-
-					local target = getTargetData(true)
-					local curCam = Workspace.CurrentCamera
-					if not target or not curCam or hasForceField(target.model) then
-						return
-					end
-					if CONFIG.TargetMurdererOnly and target.role ~= "Murderer" then
-						return
-					end
-
-					local aimPos = computeAimPoint(target)
-					if not aimPos then
-						return
-					end
-
-					local camCF = curCam.CFrame
-					local toAim = aimPos - camCF.Position
-					if toAim.Magnitude < 0.05 then return end
-
-					local goalCF = CFrame.lookAt(camCF.Position, aimPos)
-					curCam.CFrame = elapsed < 0.05 and goalCF or camCF:Lerp(goalCF, CONFIG.AimLerp)
-
-					local angleDeg = math.deg(math.acos(math.clamp(curCam.CFrame.LookVector:Dot(toAim.Unit), -1, 1)))
-					if not fired and (angleDeg <= CONFIG.MaxAngleDeg or elapsed >= CONFIG.FireTimeout) then
-						if executeShot(activeGun) then
-							fired = true
-							lastShot = os.clock()
-							done = true
-						end
-					end
-				end)
-			end)
-
-			while not done and (os.clock() - startClock) <= (CONFIG.SnapWindow + 0.04) do
-				task.wait(0.012)
-			end
-			stopShotSession()
+		part:SetAttribute("Claimed", true)
+		State.Drop = nil
+		State.DropCreatedAt = 0
+		pcall(function()
+			part:Destroy()
 		end)
+		p:SetAttribute("Role", "Sheriff")
+		callFn("giveGun", p)
+		pushAudit("gun_pickup", p.Name)
+	end)
+end
 
-		stopShotSession()
-		btnStroke.Color = Color3.fromRGB(255, 90, 90)
-		shooting = false
-	end
-
-	table.insert(conns, player.CharacterAdded:Connect(function(char)
-		safeCall("CharAddedMain", function()
-			shooting = false
-			stopShotSession()
-			cachedDropState = false
-			lastDropCheck = 0
-			cachedTarget = nil
-			cachedTargetClock = -1
-			btnStroke.Color = Color3.fromRGB(255, 90, 90)
-			task.defer(function()
-				local hum = char and char:FindFirstChildOfClass("Humanoid")
-				local _, gun = scanPlayer(player)
-				local t = getTargetData(true)
-				if hum and isValidInstance(gun) and t and t.role == "Murderer" then
-					pcall(function() hum:EquipTool(gun) end)
-				end
-			end)
-		end)
-	end))
-
-	local trackedInput, dragStartPos, btnStartPos
-	local movedDist = 0
-	local lastTriggerClock = 0
-
-	local function triggerShootOnce()
-		local now = os.clock()
-		if now - lastTriggerClock < 0.08 then return end
-		lastTriggerClock = now
-		task.spawn(shootMurder)
-	end
-
-	table.insert(conns, button.InputBegan:Connect(function(input)
-		safeCall("BtnInputBegan", function()
-			if trackedInput then return end
-			if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-				trackedInput = input
-				dragStartPos = input.Position
-				btnStartPos = button.Position
-				movedDist = 0
+local function findMurderer(shooter: Player): Player?
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= shooter and p:GetAttribute("Role") == "Murderer" then
+			if getLiveHumanoid(p.Character) then
+				return p
 			end
-		end)
-	end))
-
-	table.insert(conns, button.InputChanged:Connect(function(input)
-		safeCall("BtnInputChanged", function()
-			if not trackedInput or input ~= trackedInput then return end
-			local delta = input.Position - dragStartPos
-			local dist = Vector2.new(delta.X, delta.Y).Magnitude
-			if dist > movedDist then movedDist = dist end
-			if movedDist >= CONFIG.DragThreshold then
-				local cam = Workspace.CurrentCamera
-				local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-				local baseX = btnStartPos.X.Scale * vp.X + btnStartPos.X.Offset + delta.X
-				local baseY = btnStartPos.Y.Scale * vp.Y + btnStartPos.Y.Offset + delta.Y
-				local half = CONFIG.ButtonSize * 0.5
-				button.Position = UDim2.fromOffset(
-					math.clamp(baseX, half, math.max(half, vp.X - half)),
-					math.clamp(baseY, half, math.max(half, vp.Y - half))
-				)
-			end
-		end)
-	end))
-
-	table.insert(conns, button.InputEnded:Connect(function(input)
-		safeCall("BtnInputEnded", function()
-			if input ~= trackedInput then return end
-			local wasTap = movedDist < CONFIG.DragThreshold
-			trackedInput = nil
-			if wasTap then
-				triggerShootOnce()
-			end
-		end)
-	end))
-
-	table.insert(conns, UserInputService.InputEnded:Connect(function(input)
-		safeCall("GlobalInputEnded", function()
-			if input == trackedInput then
-				local wasTap = movedDist < CONFIG.DragThreshold and input.UserInputState ~= Enum.UserInputState.Cancel
-				trackedInput = nil
-				if wasTap then
-					triggerShootOnce()
-				end
-			end
-		end)
-	end))
-
-	table.insert(conns, gui.Destroying:Connect(function()
-		stopShotSession()
-		for _, conn in ipairs(conns) do
-			safeCall("DisconnectMain", function() conn:Disconnect() end)
 		end
-	end))
+	end
+	return nil
+end
 
-	local revealToken = 0
-	local lastRevealed
+local function applyDirectHit(model: Model?): boolean
+	local hum = getLiveHumanoid(model)
+	if not hum or not model then
+		return false
+	end
+	local part, aimPos = Aim.getAimPoint(model)
+	if not part or not aimPos then
+		return false
+	end
+	local ok = pcall(function()
+		hum:TakeDamage(ServerConfig.DamageAmount)
+	end)
+	if not ok then
+		return false
+	end
+	return hum.Health <= 0
+end
 
-	local function showReveal(name)
-		revealToken += 1
-		local token = revealToken
-		task.spawn(function()
-			for left = CONFIG.RevealTime, 1, -1 do
-				if not isAliveSession() or token ~= revealToken or not isValidInstance(gui) then return end
-				revealLabel.Text = string.format("Мардер: %s (%d)", name, left)
-				task.wait(1)
-			end
-			if isAliveSession() and token == revealToken and isValidInstance(gui) then
-				revealLabel.Text = ""
-			end
+local function sendResult(player: Player, okHit: boolean, reason: string)
+	local rem = ensureRemote()
+	if player and player.Parent then
+		pcall(function()
+			rem:FireClient(player, "ShootResult", okHit, reason)
 		end)
 	end
+end
 
-	task.spawn(function()
-		while isAliveSession() and isValidInstance(gui) do
-			safeCall("RolesTick", function()
-				local myRole, myGun = scanPlayer(player)
-				local gunDropped = hasDroppedGun()
-				local lines = {
-					string.format("Я: %s%s", formatRoleRich(myRole, "", ""), myGun and " [Gun]" or ""),
-				}
-				local activeMurderer
+local function handleShoot(player: Player, look: any, mode: any)
+	if not player or not player.Parent then
+		return
+	end
+	if player:GetAttribute("Role") ~= "Sheriff" then
+		sendResult(player, false, "role")
+		return
+	end
 
-				for _, other in ipairs(Players:GetPlayers()) do
-					if other ~= player then
-						local role, _, hasKnife, alive = scanPlayer(other)
-						if role == "Murderer" and alive then
-							activeMurderer = other.Name
-						end
-						local shortName = string.sub(other.Name, 1, 12)
-						local tag = hasKnife and "!" or ""
-						local deadTag = alive and "" or " (x)"
-						table.insert(lines, string.format("%s: %s", shortName, formatRoleRich(role, tag, deadTag)))
-					end
-				end
+	local now = os.clock()
+	local prev = State.LastShotByPlayer[player] or 0
+	if now - prev < ServerConfig.ShotCooldown then
+		return
+	end
+	State.LastShotByPlayer[player] = now
 
-				if gunDropped then
-					table.insert(lines, "GunDrop: ДА")
-				end
+	local char = player.Character
+	local head = char and char:FindFirstChild("Head")
+	if not head or not head:IsA("BasePart") or not getLiveHumanoid(char) then
+		sendResult(player, false, "no_char")
+		return
+	end
 
-				if activeMurderer then
-					if activeMurderer ~= lastRevealed then
-						lastRevealed = activeMurderer
-						showReveal(activeMurderer)
-					end
-				else
-					lastRevealed = nil
-				end
+	callFn("giveGun", player)
 
-				rolesLabel.Text = table.concat(lines, "\n")
+	if mode == "ShootMurder" then
+		local murderer = findMurderer(player)
+		if not murderer then
+			sendResult(player, false, "no_murder")
+			return
+		end
+		local hitOk = applyDirectHit(murderer.Character)
+		pushAudit("shoot_murder", player.Name .. "->" .. murderer.Name .. ":" .. tostring(hitOk))
+		sendResult(player, hitOk, hitOk and "hit" or "miss")
+		return
+	end
+
+	if not isUnitVector(look) then
+		sendResult(player, false, "bad_vec")
+		return
+	end
+
+	local murderer = findMurderer(player)
+	local list = if murderer and murderer.Character
+		then {murderer.Character}
+		else ensureTargetsFolder():GetChildren()
+
+	local okAim, model = pcall(function()
+		return Aim.select(head.Position, look, list, {char}, false)
+	end)
+	local hitOk = okAim and applyDirectHit(model) or false
+	sendResult(player, hitOk, hitOk and "hit" or "miss")
+end
+
+local function bindRemote()
+	local rem = ensureRemote()
+	bindConn("remote_server", rem.OnServerEvent:Connect(function(player, look, mode)
+		callFn("handleShoot", player, look, mode)
+	end))
+end
+
+local function bindPlayer(player: Player)
+	if not player or not player.Parent then
+		return
+	end
+	State.JoinedCount += 1
+	if not player:GetAttribute("Role") then
+		local idx = ((State.JoinedCount - 1) % #ServerConfig.Roles) + 1
+		player:SetAttribute("Role", ServerConfig.Roles[idx])
+	end
+	if workspace:GetAttribute("RoundActive") == nil then
+		workspace:SetAttribute("RoundActive", true)
+	end
+
+	bindConn("char_" .. player.UserId, player.CharacterAdded:Connect(function(char)
+		local hum = char:WaitForChild("Humanoid", 10)
+		if not hum or not hum:IsA("Humanoid") then
+			return
+		end
+		if player:GetAttribute("Role") == "Sheriff" then
+			task.defer(function()
+				callFn("giveGun", player)
 			end)
-			task.wait(CONFIG.UpdateInterval)
+		end
+		hum.Died:Once(function()
+			if player:GetAttribute("Role") == "Sheriff" then
+				player:SetAttribute("Role", "Innocent")
+				local root = char:FindFirstChild("HumanoidRootPart")
+				local dropPos = if root and root:IsA("BasePart")
+					then root.Position
+					else ServerConfig.DropPosition
+				callFn("dropGun", dropPos)
+			end
+		end)
+	end))
+
+	if player:GetAttribute("Role") == "Innocent" then
+		callFn("dropGun", ServerConfig.DropPosition)
+	end
+end
+
+registerFn("spawnNpc", spawnNpc)
+registerFn("giveGun", giveGun)
+registerFn("dropGun", dropGun)
+registerFn("bindPlayer", bindPlayer)
+registerFn("handleShoot", handleShoot)
+registerFn("bindRemote", bindRemote)
+
+ensureRemote()
+ensureTargetsFolder()
+callFn("spawnNpc")
+bindRemote()
+
+bindConn("player_added", Players.PlayerAdded:Connect(function(player)
+	callFn("bindPlayer", player)
+end))
+
+bindConn("player_removing", Players.PlayerRemoving:Connect(function(player)
+	State.LastShotByPlayer[player] = nil
+	bindConn("char_" .. player.UserId, nil)
+	if player:GetAttribute("Role") == "Sheriff" then
+		callFn("dropGun", ServerConfig.DropPosition)
+	end
+end))
+
+for _, p in ipairs(Players:GetPlayers()) do
+	callFn("bindPlayer", p)
+end
+
+local lastWatchdogTick = 0
+bindConn("server_watchdog", RunService.Heartbeat:Connect(function()
+	local now = os.clock()
+	if now - lastWatchdogTick < ServerConfig.WatchdogInterval then
+		return
+	end
+	lastWatchdogTick = now
+
+	local rem = ensureRemote()
+	local remConn = State.Connections["remote_server"]
+	if not remConn or not remConn.Connected or rem ~= State.Remote then
+		bindRemote()
+	end
+
+	local folder = ensureTargetsFolder()
+	if #folder:GetChildren() == 0 and not State.NpcRespawnLock then
+		callFn("spawnNpc")
+	end
+
+	if State.Drop and State.Drop.Parent then
+		if now - State.DropCreatedAt > ServerConfig.DropStaleTimeout then
+			clearDrop()
+			callFn("dropGun", ServerConfig.DropPosition)
+		end
+	elseif State.Drop then
+		State.Drop = nil
+	end
+
+	if type(Aim.repair) == "function" then
+		pcall(Aim.repair)
+	end
+end))
+
+-- ============================================================================
+-- 3. StarterPlayerScripts > LocalScript "RangeClient"
+-- Чистый UI (ROLES в (0,0) + кнопка SHOOT MURDER) и скрытый фоновый Guard
+-- ============================================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local RS = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+if not player then
+	return
+end
+local playerGui = player:WaitForChild("PlayerGui")
+
+local ClientConfig = {
+	GuiName = "RangePolygonGui",
+	RoleListName = "RoleList",
+	ButtonName = "ShootMurderBtn",
+	RoleListSize = UDim2.fromOffset(150, 0),
+	ButtonSize = UDim2.fromOffset(92, 44),
+	ButtonDefaultPos = UDim2.new(0.78, 0, 0.62, 0),
+	DragThresholdPx = 8,
+	RepairInterval = 0.5,
+	ScanInterval = 0.35,
+	MaxAngularSpeed = 45,
+	MaxLinearSpeed = 140,
+	ClampLinearSpeed = 220,
+	DampTargetSpeed = 60,
+	RoleColors = {
+		Murderer = "#FF2A2A",
+		Sheriff = "#2A85FF",
+		Innocent = "#E5E7EB",
+	},
+}
+
+local env = (typeof(getgenv) == "function" and getgenv()) or _G
+env.__RANGE_POLYGON_STATE = env.__RANGE_POLYGON_STATE or {}
+local sharedState = env.__RANGE_POLYGON_STATE
+
+if type(sharedState.cleanup) == "function" then
+	pcall(sharedState.cleanup)
+end
+
+local sessionId = (sharedState.sessionId or 0) + 1
+sharedState.sessionId = sessionId
+
+local Guard = {
+	active = true,
+	inKickHook = false,
+	lastRepair = 0,
+	lastScan = 0,
+	repairs = 0,
+	lastResult = "idle",
+	conns = {} :: {[string]: RBXScriptConnection},
+	savedParts = {} :: {[BasePart]: {CanCollide: boolean, CanTouch: boolean}},
+	playerHooks = {} :: {[number]: boolean},
+	gui = nil :: ScreenGui?,
+	list = nil :: TextLabel?,
+	button = nil :: TextButton?,
+	activeInput = nil :: InputObject?,
+	startInputPos = Vector3.zero,
+	startBtnPos = UDim2.new(),
+	moved = false,
+}
+
+local function isCurrentSession(): boolean
+	return Guard.active and sharedState.sessionId == sessionId
+end
+
+local function bindGuardConn(key: string, conn: RBXScriptConnection?)
+	local prev = Guard.conns[key]
+	if prev and typeof(prev) == "RBXScriptConnection" then
+		pcall(function()
+			prev:Disconnect()
+		end)
+	end
+	if conn then
+		Guard.conns[key] = conn
+	else
+		Guard.conns[key] = nil
+	end
+end
+
+local function escapeRichText(text: string): string
+	local s = string.gsub(text, "&", "&amp;")
+	s = string.gsub(s, "<", "&lt;")
+	s = string.gsub(s, ">", "&gt;")
+	return s
+end
+
+local function saveAndDisableCollide(part: BasePart)
+	if not part or not part.Parent then
+		return
+	end
+	if Guard.savedParts[part] == nil then
+		Guard.savedParts[part] = {
+			CanCollide = part.CanCollide,
+			CanTouch = part.CanTouch,
+		}
+		part.Destroying:Once(function()
+			Guard.savedParts[part] = nil
+		end)
+	end
+	pcall(function()
+		part.CanCollide = false
+		if part.Name ~= "HumanoidRootPart" then
+			part.CanTouch = false
 		end
 	end)
 end
 
-local function setupAutoGrabGun()
-	local localPlayer = Players.LocalPlayer
-	if not localPlayer then return end
+local function applyNoCollideToCharacter(char: Model?)
+	if not isCurrentSession() or not char or not char.Parent then
+		return
+	end
+	for _, inst in ipairs(char:GetDescendants()) do
+		if inst:IsA("BasePart") and inst.Parent then
+			saveAndDisableCollide(inst)
+		end
+	end
+end
 
-	local oldState = ENV.AutoGrabGun
-	if oldState then
-		oldState.enabled = false
-		if type(oldState.connections) == "table" then
-			for _, conn in ipairs(oldState.connections) do
-				safeCall("DisconnectAG", function() conn:Disconnect() end)
+local function bindOtherPlayer(other: Player)
+	if other == player or not isCurrentSession() then
+		return
+	end
+	if other.Character then
+		applyNoCollideToCharacter(other.Character)
+	end
+	local key = "p_char_" .. other.UserId
+	bindGuardConn(key, other.CharacterAdded:Connect(function(char)
+		local sid = sessionId
+		task.delay(0.15, function()
+			if Guard.active and sharedState.sessionId == sid then
+				applyNoCollideToCharacter(char)
 			end
-		end
-		if oldState.gui then
-			safeCall("DestroyAGGui", function() oldState.gui:Destroy() end)
-		end
-		if oldState.hitboxFolder then
-			safeCall("DestroyAGFolder", function() oldState.hitboxFolder:Destroy() end)
-		end
+		end)
+	end))
+	Guard.playerHooks[other.UserId] = true
+end
+
+local function installLocalKickGuard()
+	if typeof(hookmetamethod) ~= "function" or typeof(getnamecallmethod) ~= "function" then
+		return
 	end
-
-	local KEYWORDS = {
-		"gun", "pistol", "weapon", "revolver", "m9", "glock",
-		"smg", "rifle", "shotgun", "handgun", "gunmodel",
-	}
-	local REMOTE_KEYWORDS = {
-		"grab", "pickup", "take", "pick", "equip", "gun", "drop",
-	}
-	local STAT_KEYWORDS = {
-		"ammo", "damage", "firerate", "fire_rate", "reload", "reloadtime", "spread",
-	}
-
-	local function lowerMatch(str, list)
-		if type(str) ~= "string" then return false end
-		local s = string.lower(str)
-		for i = 1, #list do
-			if string.find(s, list[i], 1, true) then return true end
-		end
-		return false
-	end
-
-	local state = {
-		enabled = true,
-		pos = (oldState and oldState.pos) or UDim2.new(0.5, -60, 0.92, 0),
-		cache = {},
-		expanded = {},
-		boxes = {},
-		remotes = setmetatable({}, { __mode = "k" }),
-		REMOTE_KEYWORDS = REMOTE_KEYWORDS,
-		lowerMatch = lowerMatch,
-		analyzed = setmetatable({}, { __mode = "k" }),
-		methods = setmetatable({}, { __mode = "k" }),
-		methodCooldown = setmetatable({}, { __mode = "k" }),
-		savedParts = {},
-		savedPrompts = {},
-		savedClicks = {},
-		hitboxFolder = nil,
-		connections = {},
-		hookInstalled = ENV.Synt4xErr0r_NamecallInstalled or false,
-		inHook = false,
-		lastRescan = 0,
-		lastGrab = {},
-		lastSummary = (oldState and oldState.lastSummary) or "[AG] waiting...",
-		gui = nil,
-		toggleBtn = nil,
-		panelLabel = nil,
-		panelExpanded = false,
-	}
-	ENV.AutoGrabGun = state
-
-	local function setProp(obj, prop, val)
-		if not isValidInstance(obj) then return end
-		local ok = pcall(function() obj[prop] = val end)
-		if not ok and type(sethiddenproperty) == "function" then
-			pcall(sethiddenproperty, obj, prop, val)
-		end
-	end
-
-	local function isPlayerModel(obj)
-		if not isValidInstance(obj) then return false end
-		for _, plr in ipairs(Players:GetPlayers()) do
-			local char = plr.Character
-			if char and (obj == char or obj:IsDescendantOf(char)) then
-				return true
-			end
-		end
-		return obj:IsA("Humanoid") or obj:IsA("Motor6D")
-	end
-
-	local function isInMyInventory(obj)
-		if not isValidInstance(obj) then return true end
-		local char = localPlayer.Character
-		local bp = localPlayer:FindFirstChildOfClass("Backpack")
-		if char and (obj == char or obj:IsDescendantOf(char)) then return true end
-		if bp and (obj == bp or obj:IsDescendantOf(bp)) then return true end
-		return false
-	end
-
-	local function getHitboxFolder()
-		if isValidInstance(state.hitboxFolder) then return state.hitboxFolder end
-		local folder = Instance.new("Folder")
-		folder.Name = "AG_Hitboxes"
-		safeCall("ParentAGFolder", function() folder.Parent = Workspace end)
-		state.hitboxFolder = folder
-		return folder
-	end
-
-	local function findAnchorPart(obj)
-		if not isValidInstance(obj) then return nil end
-		if obj:IsA("BasePart") then return obj end
-		if obj:IsA("Model") then
-			if isValidInstance(obj.PrimaryPart) and obj.PrimaryPart:IsA("BasePart") then return obj.PrimaryPart end
-			local handle = obj:FindFirstChild("Handle", true)
-			if isValidInstance(handle) and handle:IsA("BasePart") then return handle end
-		end
-		local handle = obj:FindFirstChild("Handle", true)
-		if isValidInstance(handle) and handle:IsA("BasePart") then return handle end
-		for _, d in ipairs(obj:GetDescendants()) do
-			if d:IsA("BasePart") then return d end
-		end
-		return nil
-	end
-
-	local function refreshPanelText()
-		if isValidInstance(state.panelLabel) then
-			state.panelLabel.Text = state.lastSummary
-		end
-	end
-
-	local function analyzeGun(model)
-		if not isValidInstance(model) then return nil end
-		if state.analyzed[model] then return state.analyzed[model] end
-
-		local partsCount = 0
-		local values, stats, prompts, clicks, remotes, touches = {}, {}, {}, {}, {}, {}
-
-		local descendants = {}
-		safeCall("AGDescendants", function() descendants = model:GetDescendants() end)
-
-		for _, d in ipairs(descendants) do
-			if d:IsA("BasePart") then
-				partsCount += 1
-			elseif d:IsA("ProximityPrompt") then
-				table.insert(prompts, d)
-			elseif d:IsA("ClickDetector") then
-				table.insert(clicks, d)
-			elseif d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
-				table.insert(remotes, d)
-				if d:IsA("RemoteEvent") and lowerMatch(d.Name, REMOTE_KEYWORDS) then
-					state.remotes[d] = model
-				end
-			elseif d:IsA("TouchTransmitter") then
-				table.insert(touches, d)
-			elseif d:IsA("ValueBase") then
-				local valStr = ""
-				pcall(function() valStr = tostring(d.Value) end)
-				table.insert(values, d.Name .. "=" .. valStr)
-				local lname = string.lower(d.Name)
-				for _, sk in ipairs(STAT_KEYWORDS) do
-					if string.find(lname, sk, 1, true) then
-						table.insert(stats, d.Name .. ":" .. valStr)
-						break
-					end
-				end
-			end
-		end
-
-		local order = {}
-		if #prompts > 0 then table.insert(order, "prompt") end
-		if #clicks > 0 then table.insert(order, "click") end
-		if #touches > 0 then table.insert(order, "touch") end
-		if #remotes > 0 then table.insert(order, "remote") end
-		local verdict = #order > 0 and table.concat(order, "/") or "none"
-		local firstMethod = order[1] or "touch"
-
-		local profile = {
-			name = model.Name,
-			verdict = verdict,
-			firstMethod = firstMethod,
-			prompts = prompts,
-			clicks = clicks,
-			touches = touches,
-			remotes = remotes,
-		}
-		state.analyzed[model] = profile
-		if not state.methods[model] then state.methods[model] = firstMethod end
-
-		state.lastSummary = string.format(
-			"%s [%s] p:%d\n%s",
-			model.Name, verdict, partsCount,
-			#stats > 0 and table.concat(stats, " | ") or (#values > 0 and table.concat(values, " | ") or "no stats")
-		)
-		refreshPanelText()
-		return profile
-	end
-
-	local function isCandidate(obj)
-		if not isValidInstance(obj) or isInMyInventory(obj) or isPlayerModel(obj) then return false end
-		if obj.Name == "GunDrop" then return true end
-		if obj:IsA("Tool") and lowerMatch(obj.Name, KEYWORDS) then return true end
-		if obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") then
-			local parent = obj.Parent
-			if isValidInstance(parent) and not isPlayerModel(parent) and lowerMatch(parent.Name, KEYWORDS) then
-				return true
-			end
-		end
-		return false
-	end
-
-	local function addCandidate(obj)
-		if not isCandidate(obj) then return end
-		local target = obj
-		if obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") then
-			local parent = obj.Parent
-			if isValidInstance(parent) and (parent:IsA("Tool") or parent:IsA("Model") or parent:IsA("BasePart")) then
-				target = parent
-			end
-		end
-		if isInMyInventory(target) or isPlayerModel(target) then return end
-		state.cache[target] = true
-		analyzeGun(target)
-	end
-
-	local function expandHitboxes(target)
-		if not isValidInstance(target) or isInMyInventory(target) or isPlayerModel(target) or state.expanded[target] then return end
-		state.expanded[target] = true
-
-		local folder = getHitboxFolder()
-		local descendants = {}
-		safeCall("ExpandDesc", function() descendants = target:GetDescendants() end)
-		if target:IsA("BasePart") then table.insert(descendants, target) end
-
-		for _, d in ipairs(descendants) do
-			if isValidInstance(d) and not isPlayerModel(d) then
-				if d:IsA("BasePart") then
-					if not state.savedParts[d] then
-						state.savedParts[d] = { CanTouch = d.CanTouch, CanQuery = d.CanQuery }
-					end
-					setProp(d, "CanTouch", true)
-					setProp(d, "CanQuery", true)
-				elseif d:IsA("ProximityPrompt") then
-					if not state.savedPrompts[d] then
-						state.savedPrompts[d] = { HoldDuration = d.HoldDuration, RequiresLineOfSight = d.RequiresLineOfSight, MaxActivationDistance = d.MaxActivationDistance }
-					end
-					setProp(d, "HoldDuration", 0)
-					setProp(d, "RequiresLineOfSight", false)
-					setProp(d, "MaxActivationDistance", math.huge)
-				elseif d:IsA("ClickDetector") then
-					if not state.savedClicks[d] then
-						state.savedClicks[d] = { MaxActivationDistance = d.MaxActivationDistance }
-					end
-					setProp(d, "MaxActivationDistance", math.huge)
-				end
-			end
-		end
-
-		local anchor = findAnchorPart(target)
-		if isValidInstance(anchor) and isValidInstance(folder) and not anchor.Anchored then
-			safeCall("MakeBox", function()
-				local box = Instance.new("Part")
-				box.Name = "AG_Box"
-				box.Size = Vector3.new(250, 250, 250)
-				box.Transparency = 1
-				box.CanCollide = false
-				box.CanTouch = true
-				box.CanQuery = false
-				box.Anchored = false
-				box.Massless = true
-				box.CFrame = anchor.CFrame
-				box.Parent = folder
-
-				local weld = Instance.new("WeldConstraint")
-				weld.Part0 = box
-				weld.Part1 = anchor
-				weld.Parent = box
-
-				state.boxes[target] = box
-			end)
-		end
-	end
-
-	local function rollbackHitboxes()
-		for part, orig in pairs(state.savedParts) do
-			if isValidInstance(part) then
-				setProp(part, "CanTouch", orig.CanTouch)
-				setProp(part, "CanQuery", orig.CanQuery)
-			end
-		end
-		table.clear(state.savedParts)
-
-		for prompt, orig in pairs(state.savedPrompts) do
-			if isValidInstance(prompt) then
-				setProp(prompt, "HoldDuration", orig.HoldDuration)
-				setProp(prompt, "RequiresLineOfSight", orig.RequiresLineOfSight)
-				setProp(prompt, "MaxActivationDistance", orig.MaxActivationDistance)
-			end
-		end
-		table.clear(state.savedPrompts)
-
-		for cd, orig in pairs(state.savedClicks) do
-			if isValidInstance(cd) then
-				setProp(cd, "MaxActivationDistance", orig.MaxActivationDistance)
-			end
-		end
-		table.clear(state.savedClicks)
-		table.clear(state.expanded)
-		table.clear(state.boxes)
-
-		if isValidInstance(state.hitboxFolder) then
-			safeCall("DestroyFolder", function() state.hitboxFolder:Destroy() end)
-			state.hitboxFolder = nil
-		end
-	end
-
-	local function ensureNamecallHook()
-		ensureNamecallDispatcher()
-		state.hookInstalled = ENV.Synt4xErr0r_NamecallInstalled or false
-	end
-
-	local function canRetryMethod(target, methodName)
-		local m = state.methodCooldown[target]
-		if not m or not m[methodName] then return true end
-		return (os.clock() - m[methodName]) >= 0.2
-	end
-
-	local function markMethodError(target, methodName)
-		local m = state.methodCooldown[target]
-		if not m then
-			m = {}
-			state.methodCooldown[target] = m
-		end
-		m[methodName] = os.clock()
-	end
-
-	local function tryGrab(target)
-		local char = localPlayer.Character
-		local root = char and char:FindFirstChild("HumanoidRootPart")
-		if not isValidInstance(char) or not isValidInstance(root) then return false end
-		if target:IsA("Tool") and isInMyInventory(target) then
-			state.cache[target] = nil
-			state.expanded[target] = nil
-			return true
-		end
-
-		local now = os.clock()
-		if now - (state.lastGrab[target] or 0) < 0.1 then return false end
-		state.lastGrab[target] = now
-
-		expandHitboxes(target)
-
-		local preferred = state.methods[target]
-		local profile = analyzeGun(target)
-		local prompt = profile and profile.prompts[1]
-		local clickDet = profile and profile.clicks[1]
-		local touchPart = findAnchorPart(target)
-
-		local methodsMap = {
-			prompt = function()
-				if not isValidInstance(prompt) then return false end
-				setProp(prompt, "HoldDuration", 0)
-				setProp(prompt, "RequiresLineOfSight", false)
-				setProp(prompt, "MaxActivationDistance", math.huge)
-				if type(fireproximityprompt) == "function" then
-					return pcall(fireproximityprompt, prompt, 0)
-				end
-				return false
-			end,
-			click = function()
-				if not isValidInstance(clickDet) then return false end
-				setProp(clickDet, "MaxActivationDistance", math.huge)
-				if type(fireclickdetector) == "function" then
-					return pcall(fireclickdetector, clickDet, 0)
-				end
-				return false
-			end,
-			touch = function()
-				if not isValidInstance(touchPart) or not isValidInstance(root) or type(firetouchinterest) ~= "function" then return false end
-				return pcall(function()
-					firetouchinterest(touchPart, root, 0)
-					task.delay(0.03, function()
-						if isValidInstance(touchPart) and isValidInstance(root) then
-							pcall(firetouchinterest, touchPart, root, 1)
-						end
+	pcall(function()
+		local oldNamecall
+		oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+			if isCurrentSession() and not Guard.inKickHook and self == player then
+				local method = getnamecallmethod()
+				if method == "Kick" or method == "kick" then
+					Guard.inKickHook = true
+					task.defer(function()
+						Guard.inKickHook = false
 					end)
-				end)
-			end,
-		}
-
-		local order = {}
-		if preferred and methodsMap[preferred] then
-			table.insert(order, preferred)
-		end
-		for _, name in ipairs({ "prompt", "click", "touch" }) do
-			if name ~= preferred then
-				table.insert(order, name)
-			end
-		end
-
-		for _, name in ipairs(order) do
-			if canRetryMethod(target, name) then
-				local ok = methodsMap[name]()
-				if ok then
-					state.methods[target] = name
-					return true
-				else
-					markMethodError(target, name)
+					return nil
 				end
 			end
-		end
-		return false
+			return oldNamecall(self, ...)
+		end)
+	end)
+end
+
+local function dampSelfFling()
+	if not isCurrentSession() then
+		return
 	end
-
-	local function rescanCache()
-		local now = os.clock()
-		for obj in pairs(state.cache) do
-			if not isValidInstance(obj) or isInMyInventory(obj) or isPlayerModel(obj) then
-				state.cache[obj] = nil
-				state.expanded[obj] = nil
-				local box = state.boxes[obj]
-				if isValidInstance(box) then
-					safeCall("DestroyBox", function() box:Destroy() end)
-				end
-				state.boxes[obj] = nil
-			end
-		end
-		for obj, ts in pairs(state.lastGrab) do
-			if not isValidInstance(obj) or (now - ts > 5) then
-				state.lastGrab[obj] = nil
-			end
-		end
-		safeCall("RescanWS", function()
-			for _, child in ipairs(Workspace:GetChildren()) do
-				if isCandidate(child) then addCandidate(child) end
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	local lin = root.AssemblyLinearVelocity
+	local ang = root.AssemblyAngularVelocity
+	if ang.Magnitude > ClientConfig.MaxAngularSpeed or lin.Magnitude > ClientConfig.MaxLinearSpeed then
+		pcall(function()
+			root.AssemblyAngularVelocity = Vector3.zero
+			if lin.Magnitude > ClientConfig.ClampLinearSpeed and lin.Magnitude > 1e-3 then
+				root.AssemblyLinearVelocity = lin.Unit * ClientConfig.DampTargetSpeed
 			end
 		end)
 	end
+end
 
-	local function updateToggleVisual()
-		local btn = state.toggleBtn
-		if not isValidInstance(btn) then return end
-		if state.enabled then
-			btn.Text = "AUTO GRAB: ON"
-			btn.BackgroundColor3 = Color3.fromRGB(25, 130, 60)
-		else
-			btn.Text = "AUTO GRAB: OFF"
-			btn.BackgroundColor3 = Color3.fromRGB(145, 35, 35)
-			rollbackHitboxes()
-		end
-		if isValidInstance(state.panelLabel) then
-			state.panelLabel.Visible = state.panelExpanded and state.enabled
-			refreshPanelText()
-		end
+local function bindRemoteListener()
+	if not isCurrentSession() then
+		return
+	end
+	local rem = RS:FindFirstChild("RangeShoot")
+	if rem and rem:IsA("RemoteEvent") then
+		bindGuardConn("rem_client", rem.OnClientEvent:Connect(function(kind, okHit, reason)
+			if kind == "ShootResult" then
+				Guard.lastResult = if okHit then "HIT" else ("FAIL:" .. tostring(reason))
+			end
+		end))
+	end
+end
+
+local function triggerShootMurder()
+	local rem = RS:FindFirstChild("RangeShoot")
+	if not rem or not rem:IsA("RemoteEvent") then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	local look = if cam then cam.CFrame.LookVector else Vector3.new(0, 0, -1)
+	pcall(function()
+		rem:FireServer(look, "ShootMurder")
+	end)
+end
+
+local function ensureGui()
+	if not isCurrentSession() then
+		return
 	end
 
-	local function createUi()
+	local existing = playerGui:FindFirstChild(ClientConfig.GuiName)
+	if existing and existing ~= Guard.gui then
+		pcall(function()
+			existing:Destroy()
+		end)
+	end
+
+	if not Guard.gui or not Guard.gui.Parent then
 		local gui = Instance.new("ScreenGui")
-		gui.Name = "AutoGrabGunGui"
+		gui.Name = ClientConfig.GuiName
 		gui.ResetOnSpawn = false
 		gui.IgnoreGuiInset = true
-		gui.DisplayOrder = 1000
+		gui.ScreenInsets = Enum.ScreenInsets.None
+		gui.Parent = playerGui
+		Guard.gui = gui
+		Guard.repairs += 1
 
-		local parented = false
-		safeCall("ParentAGCore", function()
-			gui.Parent = CoreGui
-			parented = true
-		end)
-		if not parented then
-			local pg = localPlayer:WaitForChild("PlayerGui", 3)
-			if pg then gui.Parent = pg end
-		end
-		state.gui = gui
+		bindGuardConn("gui_destroying", gui.Destroying:Connect(function()
+			Guard.activeInput = nil
+			Guard.moved = false
+			Guard.gui = nil
+			Guard.list = nil
+			Guard.button = nil
+		end))
+	end
 
+	local gui = Guard.gui
+	if not gui then
+		return
+	end
+
+	if not Guard.list or Guard.list.Parent ~= gui then
+		local label = Instance.new("TextLabel")
+		label.Name = ClientConfig.RoleListName
+		label.Position = UDim2.fromOffset(0, 0)
+		label.Size = ClientConfig.RoleListSize
+		label.AutomaticSize = Enum.AutomaticSize.Y
+		label.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
+		label.BackgroundTransparency = 0.35
+		label.BorderSizePixel = 0
+		label.TextColor3 = Color3.new(1, 1, 1)
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.TextYAlignment = Enum.TextYAlignment.Top
+		label.TextSize = 11
+		label.RichText = true
+		label.Parent = gui
+		Guard.list = label
+	end
+
+	if not Guard.button or Guard.button.Parent ~= gui then
 		local btn = Instance.new("TextButton")
-		btn.Name = "ToggleButton"
-		btn.Size = UDim2.fromOffset(120, 28)
-		btn.Position = state.pos
-		btn.BackgroundTransparency = 0.25
+		btn.Name = ClientConfig.ButtonName
+		btn.Size = ClientConfig.ButtonSize
+		btn.Position = ClientConfig.ButtonDefaultPos
+		btn.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
 		btn.TextColor3 = Color3.new(1, 1, 1)
-		btn.Font = Enum.Font.GothamBold
-		btn.TextSize = 11
-		btn.Active = false
-		btn.AutoButtonColor = false
+		btn.Text = "SHOOT MURDER"
+		btn.TextScaled = true
+		btn.Active = true
 		btn.Parent = gui
-		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-		state.toggleBtn = btn
 
-		local panel = Instance.new("TextLabel")
-		panel.Name = "InfoPanel"
-		panel.Size = UDim2.fromOffset(220, 48)
-		panel.Position = UDim2.new(0, 0, 1, 4)
-		panel.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
-		panel.BackgroundTransparency = 0.3
-		panel.TextColor3 = Color3.new(1, 1, 1)
-		panel.Font = Enum.Font.Code
-		panel.TextSize = 10
-		panel.TextXAlignment = Enum.TextXAlignment.Left
-		panel.TextYAlignment = Enum.TextYAlignment.Top
-		panel.TextWrapped = true
-		panel.Visible = false
-		panel.Text = state.lastSummary
-		panel.Parent = btn
-		Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 6)
-		state.panelLabel = panel
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 10)
+		corner.Parent = btn
 
-		updateToggleVisual()
+		Guard.button = btn
 
-		local activeInput, dragStart, posStart
-		local moved = false
-
-		local function clampPos(x, y)
-			local cam = Workspace.CurrentCamera
-			local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-			return UDim2.fromOffset(
-				math.clamp(x, 0, math.max(0, vp.X - btn.AbsoluteSize.X)),
-				math.clamp(y, 0, math.max(0, vp.Y - btn.AbsoluteSize.Y))
-			)
-		end
-
-		table.insert(state.connections, UserInputService.InputBegan:Connect(function(input, gp)
-			safeCall("AGInputBegan", function()
-				if gp then return end
-				if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-					local p, absP, absS = input.Position, btn.AbsolutePosition, btn.AbsoluteSize
-					if p.X >= absP.X and p.X <= absP.X + absS.X and p.Y >= absP.Y and p.Y <= absP.Y + absS.Y then
-						activeInput, dragStart, posStart, moved = input, p, absP, false
-					end
-				end
-			end)
+		bindGuardConn("btn_began", btn.InputBegan:Connect(function(input)
+			local t = input.UserInputType
+			if not Guard.activeInput and (t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch) then
+				Guard.activeInput = input
+				Guard.startInputPos = input.Position
+				Guard.startBtnPos = btn.Position
+				Guard.moved = false
+			end
 		end))
 
-		table.insert(state.connections, UserInputService.InputChanged:Connect(function(input)
-			safeCall("AGInputChanged", function()
-				if input ~= activeInput then return end
-				local delta = input.Position - dragStart
-				if delta.Magnitude > 6 then moved = true end
-				local nextPos = clampPos(posStart.X + delta.X, posStart.Y + delta.Y)
-				btn.Position = nextPos
-				state.pos = nextPos
-			end)
+		bindGuardConn("btn_changed", UIS.InputChanged:Connect(function(input)
+			local active = Guard.activeInput
+			if not active or not Guard.button then
+				return
+			end
+			local isMouseMove = active.UserInputType == Enum.UserInputType.MouseButton1
+				and input.UserInputType == Enum.UserInputType.MouseMovement
+			if input ~= active and not isMouseMove then
+				return
+			end
+			local delta = input.Position - Guard.startInputPos
+			if delta.Magnitude > ClientConfig.DragThresholdPx then
+				Guard.moved = true
+			end
+			if Guard.moved then
+				Guard.button.Position = Guard.startBtnPos + UDim2.fromOffset(delta.X, delta.Y)
+			end
 		end))
 
-		table.insert(state.connections, UserInputService.InputEnded:Connect(function(input)
-			safeCall("AGInputEnded", function()
-				if input ~= activeInput then return end
-				activeInput = nil
-				if not moved and input.UserInputState ~= Enum.UserInputState.Cancel then
-					state.enabled = not state.enabled
-					state.panelExpanded = state.enabled
-					updateToggleVisual()
-				end
-			end)
+		bindGuardConn("btn_ended", UIS.InputEnded:Connect(function(input)
+			local active = Guard.activeInput
+			if not active or input.UserInputType ~= active.UserInputType then
+				return
+			end
+			if active.UserInputType == Enum.UserInputType.Touch and input ~= active then
+				return
+			end
+			local wasMoved = Guard.moved
+			Guard.activeInput = nil
+			Guard.moved = false
+			if not wasMoved then
+				triggerShootMurder()
+			end
 		end))
 	end
-
-	rescanCache()
-	ensureNamecallHook()
-	createUi()
-
-	table.insert(state.connections, Workspace.ChildAdded:Connect(function(child)
-		safeCall("AGChildAdded", function()
-			if isCandidate(child) then addCandidate(child) end
-		end)
-	end))
-
-	table.insert(state.connections, Workspace.DescendantRemoving:Connect(function(desc)
-		safeCall("AGDescRemoving", function()
-			state.cache[desc] = nil
-			state.expanded[desc] = nil
-			state.remotes[desc] = nil
-			local box = state.boxes[desc]
-			if isValidInstance(box) then
-				safeCall("RemoveBox", function() box:Destroy() end)
-			end
-			state.boxes[desc] = nil
-			state.savedParts[desc] = nil
-			state.savedPrompts[desc] = nil
-			state.savedClicks[desc] = nil
-			state.lastGrab[desc] = nil
-		end)
-	end))
-
-	table.insert(state.connections, localPlayer.CharacterAdded:Connect(function()
-		task.delay(0.25, function()
-			safeCall("AGCharAdded", rescanCache)
-		end)
-	end))
-
-	table.insert(state.connections, RunService.Stepped:Connect(function()
-		safeCall("AGStepped", function()
-			if not state.enabled then return end
-			local now = os.clock()
-			if now - state.lastRescan >= 0.5 then
-				state.lastRescan = now
-				rescanCache()
-			end
-			for target in pairs(state.cache) do
-				if not isValidInstance(target) or isInMyInventory(target) or isPlayerModel(target) then
-					state.cache[target] = nil
-					state.expanded[target] = nil
-				else
-					tryGrab(target)
-				end
-			end
-		end)
-	end))
 end
 
-local function startAutoHealLoop()
-	if ENV.Synt4xErr0r_HealLoopRunning then return end
-	ENV.Synt4xErr0r_HealLoopRunning = true
-
-	task.spawn(function()
-		local lastHeal = 0
-		while true do
-			local ok = safeCall("HealTick", function()
-				local now = os.clock()
-				if now - lastHeal < 5 or ENV.Synt4xErr0r_Healing then return end
-
-				local mainGui = ENV.Synt4xErr0r_MainGui
-				local ag = ENV.AutoGrabGun
-				local needMain = not isValidInstance(mainGui)
-				local needAg = not ag or not isValidInstance(ag.gui)
-
-				if needMain or needAg then
-					ENV.Synt4xErr0r_Healing = true
-					lastHeal = now
-					if needMain then safeCall("HealMainMM2", setupMainMM2) end
-					if needAg then safeCall("HealAutoGrab", setupAutoGrabGun) end
-					ENV.Synt4xErr0r_Healing = false
-				end
-			end)
-			if not ok then
-				ENV.Synt4xErr0r_Healing = false
-				task.wait(1.5)
-			end
-			task.wait(2.5)
-		end
-	end)
-end
-
-local function initHiddenGuard()
-	local lp = Players.LocalPlayer
-	if lp then
-		safeCall("HiddenGuards", setupClientGuards, lp)
+local function refreshRoleList()
+	if not isCurrentSession() then
+		return
 	end
-	safeCall("InitMainMM2", setupMainMM2)
-	safeCall("InitAutoGrabGun", setupAutoGrabGun)
-	startAutoHealLoop()
+	local label = Guard.list
+	if not label or not label.Parent then
+		return
+	end
+
+	local lines = {"<b>ROLES</b>"}
+	for _, p in ipairs(Players:GetPlayers()) do
+		local role = tostring(p:GetAttribute("Role") or "?")
+		local hex = ClientConfig.RoleColors[role] or "#FFFFFF"
+		table.insert(lines, `<font color="{hex}">{escapeRichText(p.Name)}: {escapeRichText(role)}</font>`)
+	end
+	label.Text = table.concat(lines, "\n")
 end
 
-initHiddenGuard()
+installLocalKickGuard()
+bindRemoteListener()
+ensureGui()
+refreshRoleList()
+
+for _, p in ipairs(Players:GetPlayers()) do
+	bindOtherPlayer(p)
+end
+
+bindGuardConn("players_added", Players.PlayerAdded:Connect(function(p)
+	bindOtherPlayer(p)
+end))
+
+bindGuardConn("players_removing", Players.PlayerRemoving:Connect(function(p)
+	Guard.playerHooks[p.UserId] = nil
+	bindGuardConn("p_char_" .. p.UserId, nil)
+end))
+
+bindGuardConn("stepped_guard", RunService.Stepped:Connect(function()
+	dampSelfFling()
+end))
+
+bindGuardConn("client_watchdog", RunService.Heartbeat:Connect(function()
+	if not isCurrentSession() then
+		return
+	end
+	local now = os.clock()
+
+	if now - Guard.lastRepair >= ClientConfig.RepairInterval then
+		Guard.lastRepair = now
+		ensureGui()
+		refreshRoleList()
+
+		local remConn = Guard.conns["rem_client"]
+		if not remConn or not remConn.Connected then
+			bindRemoteListener()
+		end
+
+		local stepConn = Guard.conns["stepped_guard"]
+		if not stepConn or not stepConn.Connected then
+			bindGuardConn("stepped_guard", RunService.Stepped:Connect(function()
+				dampSelfFling()
+			end))
+		end
+	end
+
+	if now - Guard.lastScan >= ClientConfig.ScanInterval then
+		Guard.lastScan = now
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= player and p.Character then
+				applyNoCollideToCharacter(p.Character)
+			end
+		end
+	end
+end))
+
+sharedState.cleanup = function()
+	Guard.active = false
+	Guard.activeInput = nil
+	Guard.moved = false
+
+	for _, conn in pairs(Guard.conns) do
+		if typeof(conn) == "RBXScriptConnection" then
+			pcall(function()
+				conn:Disconnect()
+			end)
+		end
+	end
+	table.clear(Guard.conns)
+
+	for part, prev in pairs(Guard.savedParts) do
+		if typeof(part) == "Instance" and part:IsA("BasePart") and part.Parent then
+			pcall(function()
+				part.CanCollide = prev.CanCollide
+				part.CanTouch = prev.CanTouch
+			end)
+		end
+	end
+	table.clear(Guard.savedParts)
+	table.clear(Guard.playerHooks)
+end
