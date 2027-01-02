@@ -6,6 +6,8 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Compat = {}
+
 local function getRootTable()
     local root = _G
     local ok, env = pcall(function()
@@ -35,12 +37,18 @@ local Config = {
     FOVDeg = 22,
     AimSharpness = 52,
     MaxTurnDegPerSec = 1600,
+    MaxTurnSpeedDegPerSec = 1800,
+    Smoothing = 0.03,
     SnapAngleDeg = 1.1,
     VerticalOffset = 0,
     MaxDistance = 600,
     RequireLineOfSight = true,
     PrioritizeMurderer = true,
     MurdererMultiplier = 0.6,
+
+    -- Камера FOV
+    CameraFOV = 120,
+    CameraFOVCheckInterval = 0.5,
 
     -- Sticky-таргет
     StickyFovMult = 1.45,
@@ -73,6 +81,8 @@ local State = {
     LastToggle = 0,
     LastCharCache = 0,
     LastWeaponScan = 0,
+    LastCameraFOVCheck = 0,
+    OriginalCameraFOV = nil,
 
     LocalPlayer = nil,
     Gui = nil,
@@ -113,9 +123,53 @@ local function disconnectDiedConn(plr)
     end
 end
 
+local function captureAndApplyCameraFOV()
+    pcall(function()
+        local cam = Workspace.CurrentCamera
+        if not cam then
+            return
+        end
+        if State.OriginalCameraFOV == nil then
+            local cur = cam.FieldOfView
+            if type(cur) == "number" and cur > 0 then
+                State.OriginalCameraFOV = cur
+            end
+        end
+        cam.FieldOfView = Config.CameraFOV
+    end)
+end
+
+local function syncCameraFOV(now)
+    if (now - State.LastCameraFOVCheck) < Config.CameraFOVCheckInterval then
+        return
+    end
+    State.LastCameraFOVCheck = now
+    pcall(function()
+        local cam = Workspace.CurrentCamera
+        if cam and cam.FieldOfView ~= Config.CameraFOV then
+            cam.FieldOfView = Config.CameraFOV
+        end
+    end)
+end
+
+local function restoreCameraFOV()
+    local orig = State.OriginalCameraFOV
+    if type(orig) ~= "number" or orig <= 0 then
+        return
+    end
+    pcall(function()
+        local cam = Workspace.CurrentCamera
+        if cam then
+            cam.FieldOfView = orig
+        end
+    end)
+end
+
 local function cleanupSelf()
     State.Stopping = true
     State.Enabled = false
+
+    restoreCameraFOV()
 
     pcall(function()
         RunService:UnbindFromRenderStep(BIND_NAME)
@@ -362,6 +416,16 @@ local function safeGetCharacter(plr)
     return ok and ch or nil
 end
 
+local Analyzer = {}
+
+function Analyzer.IsConfirmedMurderer(plr)
+    local w = State.WeaponCache[plr]
+    if not w then
+        return false
+    end
+    return w.attr == "Murderer" or w.suspectMurderer == true
+end
+
 local function refreshWeaponCache()
     local lp = State.LocalPlayer
     if not lp then
@@ -490,33 +554,6 @@ local function computeAimPos(part, leadSec)
     return pos
 end
 
-local function isVisible(camPos, aimPos, localChar, targetChar)
-    if not Config.RequireLineOfSight then
-        return true
-    end
-    local ok, hit = pcall(function()
-        local excl = {}
-        if localChar then
-            table.insert(excl, localChar)
-        end
-        if targetChar then
-            table.insert(excl, targetChar)
-        end
-        RayParams.FilterDescendantsInstances = excl
-        return Workspace:Raycast(camPos, aimPos - camPos, RayParams)
-    end)
-    if not ok then
-        return true
-    end
-    if hit == nil then
-        return true
-    end
-    local okDesc, isOwn = pcall(function()
-        return targetChar and hit.Instance and hit.Instance:IsDescendantOf(targetChar)
-    end)
-    return okDesc and isOwn or false
-end
-
 local function angleBetween(a, b)
     local aLen = a.Magnitude
     local bLen = b.Magnitude
@@ -541,6 +578,45 @@ local function clampPitchCFrame(cf, camPos)
     return cf
 end
 
+local Targeter = {}
+
+function Targeter.FindBestTarget(lp, cam, camPos, leadSec)
+    local viewport = cam.ViewportSize
+    local centerX = viewport.X * 0.5
+    local centerY = viewport.Y * 0.5
+
+    local best = nil
+    local bestScore = math.huge
+
+    for plr, entry in pairs(State.CharCache) do
+        if plr ~= lp and entry.alive and Analyzer.IsConfirmedMurderer(plr) then
+            local part = getAimPart(entry)
+            if part then
+                local aimPos = computeAimPos(part, leadSec)
+                local screenPos, onScreen = cam:WorldToViewportPoint(aimPos)
+                local dx = screenPos.X - centerX
+                local dy = screenPos.Y - centerY
+                local screenDist = math.sqrt(dx * dx + dy * dy)
+                if not onScreen then
+                    screenDist += math.max(viewport.X, viewport.Y)
+                end
+                if screenDist < bestScore then
+                    bestScore = screenDist
+                    best = {
+                        player = plr,
+                        character = entry.character,
+                        part = part,
+                        aimPos = aimPos,
+                        score = screenDist,
+                    }
+                end
+            end
+        end
+    end
+
+    return best
+end
+
 local Aimer = {}
 
 function Aimer.Step(dt)
@@ -552,6 +628,8 @@ function Aimer.Step(dt)
     if now < State.PausedUntil then
         return
     end
+
+    syncCameraFOV(now)
 
     local ok = pcall(function()
         if now - State.LastCharCache >= Config.CharCacheInterval then
@@ -583,128 +661,16 @@ function Aimer.Step(dt)
         end
         local camPos = camCF.Position
         local camLook = camCF.LookVector
-        local localChar = safeGetCharacter(lp)
         local leadSec = getPingLeadSec(lp)
 
-        local fovRad = math.rad(Config.FOVDeg)
-        local stickyMaxRad = fovRad * Config.StickyFovMult
-
-        local stickyEntry = State.StickyPlayer and State.CharCache[State.StickyPlayer] or nil
-        local stickyPart = (stickyEntry and stickyEntry.alive) and getAimPart(stickyEntry) or nil
-        local stickyScore = math.huge
-        local stickyAimPos = nil
-
-        if stickyPart then
-            local dist = (stickyPart.Position - camPos).Magnitude
-            if dist <= Config.MaxDistance then
-                stickyAimPos = computeAimPos(stickyPart, leadSec)
-                local dir = stickyAimPos - camPos
-                if dir.Magnitude > 1e-4 then
-                    local stickyAngle = angleBetween(camLook, dir)
-                    if stickyAngle <= stickyMaxRad then
-                        local w = State.WeaponCache[State.StickyPlayer]
-                        local mult = (Config.PrioritizeMurderer and w and w.suspectMurderer) and Config.MurdererMultiplier or 1
-                        stickyScore = (stickyAngle + dist * 0.0005) * mult
-                    else
-                        stickyPart = nil
-                    end
-                else
-                    stickyPart = nil
-                end
-            else
-                stickyPart = nil
-            end
-        end
-
-        if not stickyPart then
-            State.StickyPlayer = nil
-            stickyScore = math.huge
-        end
-
-        local candidates = State.Candidates
-        table.clear(candidates)
-
-        for plr, entry in pairs(State.CharCache) do
-            if plr ~= lp and entry.alive then
-                local part = getAimPart(entry)
-                if part then
-                    local dist = (part.Position - camPos).Magnitude
-                    if dist <= Config.MaxDistance then
-                        local aimPos = computeAimPos(part, leadSec)
-                        local dir = aimPos - camPos
-                        if dir.Magnitude > 1e-4 then
-                            local ang = angleBetween(camLook, dir)
-                            if ang <= fovRad then
-                                local w = State.WeaponCache[plr]
-                                local mult = (Config.PrioritizeMurderer and w and w.suspectMurderer) and Config.MurdererMultiplier or 1
-                                local score = (ang + dist * 0.0005) * mult
-                                table.insert(candidates, {
-                                    player = plr,
-                                    character = entry.character,
-                                    part = part,
-                                    aimPos = aimPos,
-                                    score = score,
-                                })
-                            end
-                        end
-                    end
-                end
-            end
-        end
-
-        table.sort(candidates, function(a, b)
-            return a.score < b.score
-        end)
-
-        local chosen = nil
-        local checks = math.min(#candidates, 3)
-        for i = 1, checks do
-            local c = candidates[i]
-            if isVisible(camPos, c.aimPos, localChar, c.character) then
-                chosen = c
-                break
-            end
-        end
-
-        if stickyPart and stickyAimPos then
-            local stickyVisible = isVisible(camPos, stickyAimPos, localChar, stickyEntry.character)
-            if stickyVisible then
-                State.StickyLastSeen = now
-            end
-            local lostTooLong = (now - State.StickyLastSeen) > Config.StickyLostSightTimeout
-            if lostTooLong then
-                State.StickyPlayer = nil
-                stickyPart = nil
-            elseif chosen and chosen.player ~= State.StickyPlayer then
-                if chosen.score <= stickyScore * (1 - Config.StickySwitchAdvantage) then
-                    State.StickyPlayer = chosen.player
-                    State.StickyLastSeen = now
-                else
-                    chosen = {
-                        player = State.StickyPlayer,
-                        character = stickyEntry.character,
-                        part = stickyPart,
-                        aimPos = stickyAimPos,
-                        score = stickyScore,
-                    }
-                end
-            elseif not chosen and stickyVisible then
-                chosen = {
-                    player = State.StickyPlayer,
-                    character = stickyEntry.character,
-                    part = stickyPart,
-                    aimPos = stickyAimPos,
-                    score = stickyScore,
-                }
-            end
-        elseif chosen then
-            State.StickyPlayer = chosen.player
-            State.StickyLastSeen = now
-        end
-
+        local chosen = Targeter.FindBestTarget(lp, cam, camPos, leadSec)
         if not chosen then
+            State.StickyPlayer = nil
             return
         end
+
+        State.StickyPlayer = chosen.player
+        State.StickyLastSeen = now
 
         local dir = chosen.aimPos - camPos
         if dir.Magnitude < 1e-4 then
@@ -721,9 +687,9 @@ function Aimer.Step(dt)
         if ang <= snapRad then
             nextCF = want
         else
-            local alpha = 1 - math.exp(-Config.AimSharpness * safeDt)
-            local maxStep = math.rad(Config.MaxTurnDegPerSec) * safeDt
-            local ratio = (ang > maxStep) and math.clamp(maxStep / math.max(ang, 1e-6), 0, 1) or alpha
+            local maxStep = math.rad(Config.MaxTurnSpeedDegPerSec) * safeDt
+            local blend = math.clamp(Config.Smoothing, 0.02, 0.05)
+            local ratio = (ang > maxStep) and math.clamp((maxStep / math.max(ang, 1e-6)) * (1 + blend), 0, 1) or (1 - blend)
             nextCF = camCF:Lerp(want, ratio)
         end
 
@@ -802,6 +768,7 @@ local function bootstrap()
     end
     State.LocalPlayer = lp
 
+    captureAndApplyCameraFOV()
     createSilentToggle(lp)
 
     local okList, list = pcall(function()
